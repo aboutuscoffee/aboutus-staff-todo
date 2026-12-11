@@ -7,6 +7,7 @@ import ProgressSlider from './ProgressSlider';
 import StatusSelect from './StatusSelect';
 import TaskEditPanel from '../personal/TaskEditPanel';
 import { dlClass } from '../../utils';
+import TaskLinks from './TaskLinks';
 import { useSession } from '../../context/SessionContext';
 
 const SWIPE_OPEN = -112;
@@ -113,8 +114,9 @@ export default function TaskItem({ task, duties, staffName, onOpenStaff, isOwner
                   style={{ color: '#78909c' }}
                 />
               ) : task.comment ? (
-                <span className="block w-full mt-0.5 text-[12px]" style={{ color: '#78909c' }}>{task.comment}</span>
+                <span className="block w-full mt-0.5 text-[12px] whitespace-pre-line break-words" style={{ color: '#78909c' }}>{task.comment}</span>
               ) : null}
+              <TaskLinks comment={task.comment} className="mt-1.5" />
             </div>
             {task.recurring_task_id && (
               <span className="text-stone-300 text-[13px] leading-none select-none mt-[5px] flex-shrink-0" title="繰り返しタスク">↻</span>

@@ -3,6 +3,7 @@ import DateBadge from '../common/DateBadge';
 import TimeBadge from '../common/TimeBadge';
 import PriorityBadge from '../common/PriorityBadge';
 import { dlClass } from '../../utils';
+import TaskLinks from '../common/TaskLinks';
 
 export default function TaskOfferCard({ task, offererName, canHandOff, otherStaff, onApprove, onHandOff }) {
   const [handingOff, setHandingOff] = useState(false);
@@ -13,6 +14,7 @@ export default function TaskOfferCard({ task, offererName, canHandOff, otherStaf
     <div className="rounded-md border border-[#EF9F27] bg-[#FAEEDA] p-[10px_12px] mb-1.5">
       <div className="text-[13px]">{task.text}</div>
       <div className="text-[11px] text-stone-500 mt-0.5">{offererName}さんからの依頼</div>
+      <TaskLinks comment={task.comment} className="mt-2" />
       <div className="flex flex-wrap gap-1 mt-1.5">
         <PriorityBadge priority={task.priority} />
         <TimeBadge minutes={task.minutes} />
