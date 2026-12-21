@@ -9,7 +9,7 @@ import {
 } from '../../lib/workBoard';
 
 const btn = 'px-2.5 py-1 rounded-md border border-stone-300 bg-white text-xs';
-const btnDark = 'px-2.5 py-1 rounded-md bg-stone-900 text-white text-xs';
+const btnDark = 'px-2.5 py-1 rounded-md bg-stone-900 text-white text-xs disabled:opacity-40';
 const input = 'px-[7px] py-1 rounded-md border border-stone-300 text-xs bg-white';
 
 // 1つのタスクに出す状態は、募集中・受け取り待ち・確認待ち・未完了・完了のいずれか
@@ -62,7 +62,7 @@ function AssignPicker({ value, onChange, staff }) {
     <div className="flex flex-col gap-1.5">
       <select value={sel} onChange={(e) => change(e.target.value)} className={input}>
         <optgroup label="依頼する（受け取り承認あり）">
-          {people.map((s) => <option key={`r${s.key}`} value={`r:${s.key}`}>{s.name}に依頼</option>)}
+          {people.map((s) => <option key={`r${s.key}`} value={`r:${s.key}`}>{s.name}</option>)}
         </optgroup>
         <option value="open">担当者を募集する</option>
       </select>
@@ -99,6 +99,17 @@ function GenAssign({ value, onChange, staff }) {
   );
 }
 
+// 担当者を決めて依頼する作業：名前のドロップダウンで選ぶ
+function PersonSelect({ value, onChange, staff }) {
+  const people = selectableStaff(staff);
+  return (
+    <select value={value || ''} onChange={(e) => onChange(e.target.value)} className={`${input} ${value ? '' : 'text-stone-400'}`} aria-label="担当者">
+      <option value="" disabled>担当者を選択</option>
+      {people.map((s) => <option key={s.key} value={s.key} className="text-stone-900">{s.name}</option>)}
+    </select>
+  );
+}
+
 // ---------------- 作業を生成 ----------------
 function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGenerate, onClose }) {
   const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id);
@@ -114,16 +125,17 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   const setRow = (i, patch) => { const k = rowKey(rows[i]); setOverrides((o) => ({ ...o, [k]: { ...(o[k] || {}), ...patch } })); };
   const toggleStore = (k) => setStores((ss) => (ss.includes(k) ? ss.filter((x) => x !== k) : STORE_KEYS.filter((x) => x === k || ss.includes(x))));
 
+  const missing = rows.some((r) => r.assign.type === 'request' && !r.assign.key);
   const submit = () => {
     const n = name.trim();
-    if (!n || !template || !rows.length) return;
+    if (!n || !template || !rows.length || missing) return;
     onGenerate({ template, name: n, baseDate, rows });
     onClose();
   };
 
   return (
     <Modal title="作業を生成" onClose={onClose}
-      footer={<><button type="button" className={btn} onClick={onClose}>キャンセル</button><button type="button" className={btnDark} onClick={submit} disabled={!name.trim() || !rows.length}>生成してタスクを配る</button></>}>
+      footer={<><button type="button" className={btn} onClick={onClose}>キャンセル</button><button type="button" className={btnDark} onClick={submit} disabled={!name.trim() || !rows.length || missing}>生成してタスクを配る</button></>}>
       <label className="flex flex-col gap-1">
         <span className="text-[11px] font-medium text-stone-500">テンプレート</span>
         <select value={template?.id} onChange={(e) => setTemplateId(Number(e.target.value))} className={input}>
@@ -167,11 +179,14 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
             <div key={r.key} className="p-2 grid grid-cols-1 sm:grid-cols-[1fr_120px_200px] gap-1.5 items-start">
               <div className="text-[13px] pt-1">{r.title}</div>
               <input type="date" value={r.deadline || ''} onChange={(e) => setRow(i, { deadline: e.target.value })} className={input} aria-label={`${r.title}の期限`} />
-              <GenAssign value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />
+              {r.fixed
+                ? <PersonSelect value={r.assign.key} onChange={(k) => setRow(i, { assign: { type: 'request', key: k, targets: [] } })} staff={staff} />
+                : <GenAssign value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />}
             </div>
           ))}
           {!rows.length && <div className="p-3 text-stone-400">このテンプレートには作業がありません</div>}
         </div>
+        {missing && <div className="text-[11px] text-[#A32D2D] mt-1">担当者が選ばれていない作業があります</div>}
       </div>
     </Modal>
   );

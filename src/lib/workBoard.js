@@ -72,9 +72,10 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
     const chosenHere = inStore(chosen).length ? inStore(chosen) : chosen;
     const deadline = baseDate ? addDays(baseDate, -(Number(st.offset) || 0)) : todayStr;
     let assign;
-    if ((st.mode === 'fixed' || st.mode === 'request') && chosenHere[0]) {
-      assign = { type: 'request', key: chosenHere[0], targets: [] };
-      loads[chosenHere[0]] += 1;
+    if (st.mode === 'fixed' || st.mode === 'request') {
+      // 担当者を決めて依頼：テンプレートで決めた人。決めていなければ未選択にして、生成画面で選んでもらう
+      assign = { type: 'request', key: chosenHere[0] || '', targets: [] };
+      if (chosenHere[0]) loads[chosenHere[0]] += 1;
     } else if (st.mode === 'open') {
       assign = { type: 'open', key: '', targets: chosen.length ? chosenHere : (store ? inStore(defaultAuto) : []) };
     } else {
@@ -88,7 +89,8 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
       }
     }
     const title = store ? `${st.title}（${storeLabel(store)}）` : st.title;
-    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, notifyKeys: st.notify_keys || [] };
+    const fixed = st.mode === 'fixed' || st.mode === 'request';
+    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, fixed, notifyKeys: st.notify_keys || [] };
   });
 }
 
