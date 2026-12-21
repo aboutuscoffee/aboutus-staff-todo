@@ -60,7 +60,7 @@ export default function MemoPanel({ open, onClose, notifications, onDeleteNotifi
           {memos.length === 0 ? (
             <p className="text-xs text-stone-400 text-center py-6">メモはありません</p>
           ) : memos.map((n) => <MemoRow key={n.id} n={n} onDelete={() => onDeleteNotification(n.id)} onRetract={() => retract(n)} />)}
-          <p className="text-[10px] text-stone-400 text-center py-3">受け取ったメモは2週間で自動的に消えます</p>
+          <p className="text-[10px] text-stone-400 text-center py-3">メモは1ヶ月で自動的に消えます</p>
         </div>
       </div>
     </div>

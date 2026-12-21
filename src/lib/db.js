@@ -114,9 +114,10 @@ export async function renameWithTimestamp(table, id, fields) {
 }
 
 export async function fetchNotifications(staffKey) {
-  // メモは2週間経過したら自動削除する
-  const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-  await supabase.from('notifications').delete().eq('staff_key', staffKey).eq('type', 'memo').lt('created_at', twoWeeksAgo);
+  // メモ（受け取ったメモ・送ったメモの控え）は1ヶ月経過したら自動削除する
+  const oneMonthAgo = new Date();
+  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+  await supabase.from('notifications').delete().eq('staff_key', staffKey).in('type', MEMO_TYPES).lt('created_at', oneMonthAgo.toISOString());
 
   const { data, error } = await supabase
     .from('notifications')
