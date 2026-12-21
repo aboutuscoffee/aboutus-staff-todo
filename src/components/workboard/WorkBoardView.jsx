@@ -310,12 +310,12 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
   const [menu, setMenu] = useState(null); // null | 'add' | 'edit'
   const p = projectProgress(items);
   return (
-    <div className="rounded-xl border border-stone-100 bg-white mb-2.5 overflow-hidden">
-      <div className="flex items-baseline gap-2 px-3 pt-2.5 pb-2">
-        <span className="text-[14px] font-semibold truncate">{project.name}</span>
-        <span className="text-[11px] text-stone-500 whitespace-nowrap">
-          {project.base_date ? `${fmtDate(project.base_date)}` : ''}{` · 完了 ${p.done}/${p.total}`}
-        </span>
+    <div className="rounded-xl border border-stone-200 bg-white mb-3 overflow-hidden">
+      {/* 案件の見出し：左の太線と薄い背景で、案件の区切りが一目で分かるようにする */}
+      <div className="flex items-center gap-2 pl-2.5 pr-3 py-2.5 bg-stone-50 border-l-[4px] border-stone-800">
+        <span className="text-[15px] font-bold truncate">{project.name}</span>
+        {project.base_date && <span className="text-[11px] text-stone-500 whitespace-nowrap">{fmtDate(project.base_date)}</span>}
+        <span className={`text-[10px] leading-[16px] px-[6px] rounded-full whitespace-nowrap ${p.done === p.total && p.total ? 'bg-[#E1F5EE] text-[#085041]' : 'bg-white border border-stone-200 text-stone-600'}`}>完了 {p.done}/{p.total}</span>
         <span className="ml-auto flex gap-2 flex-shrink-0">
           <button type="button" onClick={() => setMenu((m) => (m === 'add' ? null : 'add'))} className="text-[11px] text-stone-400 hover:text-stone-900">＋追加</button>
           <button type="button" onClick={() => setMenu((m) => (m === 'edit' ? null : 'edit'))} className="text-[11px] text-stone-400 hover:text-stone-900">編集</button>

@@ -82,15 +82,10 @@ export default function Sidebar({ overlay = false, collapsed, staff, roles, view
             onClick={onTrySettings}
           >⚙️ 設定</div>
           <div className="h-px bg-stone-100 mx-[14px] my-[5px]" />
-          <div className="text-[11px] font-semibold text-stone-500 tracking-wide px-[14px] pt-[10px] pb-1">作業ボード</div>
           <div
-            className={`px-[14px] py-[6px] cursor-pointer text-[13px] ${view === 'workboard' ? 'bg-white text-stone-900 font-medium' : 'text-stone-500 hover:bg-white hover:text-stone-900'}`}
+            className={`px-[14px] py-[6px] cursor-pointer text-[13px] ${view === 'workboard' || view === 'worktemplates' ? 'bg-white text-stone-900 font-medium' : 'text-stone-500 hover:bg-white hover:text-stone-900'}`}
             onClick={() => onGoView('workboard')}
-          >📊 進捗一覧</div>
-          <div
-            className={`px-[14px] py-[6px] cursor-pointer text-[13px] ${view === 'worktemplates' ? 'bg-white text-stone-900 font-medium' : 'text-stone-500 hover:bg-white hover:text-stone-900'}`}
-            onClick={() => onGoView('worktemplates')}
-          >🧩 テンプレート</div>
+          >📊 作業ボード</div>
           <div className="h-px bg-stone-100 mx-[14px] my-[5px]" />
           <div className="text-[11px] font-semibold text-stone-500 tracking-wide px-[14px] pt-[10px] pb-1">{STORE_INFO.fushimi.label}</div>
           {groups.fushimi.map(item)}
