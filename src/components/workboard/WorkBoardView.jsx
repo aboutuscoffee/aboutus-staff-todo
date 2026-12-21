@@ -376,6 +376,22 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
     onCancel();
   };
 
+  // 店舗ごとに作られる作業（重複作業・店舗別の作業）は、担当者を所属店舗ごとに分けて選ぶ。
+  // 生成時は、店舗ごとにその店舗に所属する人の中から振り分ける
+  const storeScoped = (s) => !!s.store || (storeWork && !!s.dup);
+  const staffGroups = (s) => {
+    const keys = s.store ? [s.store] : STORE_KEYS;
+    const groups = keys.map((k) => [STORE_INFO[k].label, people.filter((p) => (p.stores || []).includes(k))]);
+    const rest = people.filter((p) => !keys.some((k) => (p.stores || []).includes(k)));
+    if (rest.length) groups.push([s.store ? 'ほかの人' : '店舗なし', rest]);
+    return groups.filter(([, list]) => list.length);
+  };
+  const chip = (on, onClick, p) => (
+    <button key={p.key} type="button" onClick={onClick}
+      className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
+      {p.name}
+    </button>
+  );
   const stepCard = (s, i) => (
     <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 flex flex-col gap-1.5">
       <div className="flex gap-1.5 items-center">
@@ -393,16 +409,19 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         </select>
       </div>
       <div className="flex flex-wrap gap-1">
-        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : s.mode === 'open' ? '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）' : '候補'}</span>
-        {people.map((p) => {
-          const on = s.staff_keys.includes(p.key);
-          return (
-            <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key)}
-              className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
-              {p.name}
-            </button>
-          );
-        })}
+        <span className="text-[11px] text-stone-500 w-full">
+          {storeScoped(s)
+            ? (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で最初に選んだ人）'
+              : s.mode === 'open' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で早い者勝ち）'
+                : '候補（店舗ごとに、その店舗に所属する人の中で手の空いている人）')
+            : (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : s.mode === 'open' ? '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）' : '候補')}
+        </span>
+        {storeScoped(s) ? staffGroups(s).map(([label, list]) => (
+          <div key={label} className="flex flex-wrap items-center gap-1 w-full">
+            <span className="text-[10px] text-stone-400 w-[4.5em] flex-shrink-0">{label}</span>
+            {list.map((p) => chip(s.staff_keys.includes(p.key), () => toggleStaff(i, p.key), p))}
+          </div>
+        )) : people.map((p) => chip(s.staff_keys.includes(p.key), () => toggleStaff(i, p.key), p))}
       </div>
       <div className="flex flex-wrap gap-1">
         <span className="text-[11px] text-stone-500 w-full">完了したら通知する人</span>
