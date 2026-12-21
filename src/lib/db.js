@@ -121,12 +121,18 @@ export async function fetchNotifications(staffKey) {
   return data ?? [];
 }
 
-export async function markNotificationsRead(staffKey) {
-  const { error } = await supabase
+export const MEMO_TYPES = ['memo', 'memo_sent'];
+
+// kind: 'memo' ならメモだけ、'alert' ならメモ以外の通知だけを既読にする
+export async function markNotificationsRead(staffKey, kind) {
+  let q = supabase
     .from('notifications')
     .update({ read: true })
     .eq('staff_key', staffKey)
     .eq('read', false);
+  if (kind === 'memo') q = q.in('type', MEMO_TYPES);
+  if (kind === 'alert') q = q.not('type', 'in', `(${MEMO_TYPES.join(',')})`);
+  const { error } = await q;
   if (error) throw new Error(error.message);
 }
 
@@ -136,7 +142,8 @@ export async function deleteNotification(id) {
 }
 
 export async function clearNotifications(staffKey) {
-  const { error } = await supabase.from('notifications').delete().eq('staff_key', staffKey).neq('type', 'memo');
+  // メモ（受け取ったメモ・送ったメモの控え）は残し、通知だけを削除する
+  const { error } = await supabase.from('notifications').delete().eq('staff_key', staffKey).not('type', 'in', `(${MEMO_TYPES.join(',')})`);
   if (error) throw new Error(error.message);
 }
 

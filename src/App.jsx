@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchAll, upsertItem, deleteItem, renameWithTimestamp, fetchNotifications, markNotificationsRead, deleteNotification, clearNotifications, uploadMeetingPdf, uploadManualPdf, uploadLinkPdf } from './lib/db';
+import { fetchAll, upsertItem, deleteItem, renameWithTimestamp, fetchNotifications, markNotificationsRead, deleteNotification, clearNotifications, uploadMeetingPdf, uploadManualPdf, uploadLinkPdf, MEMO_TYPES } from './lib/db';
 import { subscribeToPush, sendPush } from './lib/push';
 import { resetStaffPassword, createStaffWithAuth } from './lib/adminAuth';
 import { today, pastMonthKeys, monthKey, monthLabel, isoDate } from './utils';
@@ -15,6 +15,7 @@ import LoginModal from './components/common/LoginModal';
 import LoginScreen from './components/common/LoginScreen';
 import QuickAddModal from './components/common/QuickAddModal';
 import NotificationPanel from './components/common/NotificationPanel';
+import MemoPanel from './components/common/MemoPanel';
 import CalendarModal from './components/common/CalendarModal';
 import TaskOfferModal from './components/common/TaskOfferModal';
 import Toast, { showToast } from './components/common/Toast';
@@ -89,11 +90,15 @@ function AppShell({ data, setData }) {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [memoOpen, setMemoOpen] = useState(false);
   const [dismissedOfferIds, setDismissedOfferIds] = useState([]);
 
   const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links } = data;
   const loggedInStaff = staff.find((s) => s.key === loggedInUserKey);
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const isMemo = (n) => MEMO_TYPES.includes(n.type);
+  const unreadAlertCount = notifications.filter((n) => !n.read && !isMemo(n)).length;
+  // 自分用メモや送ったメモの控えでは赤い点を出さない（他の人から届いたメモだけ）
+  const unreadMemoCount = notifications.filter((n) => !n.read && n.type === 'memo' && n.from_key && n.from_key !== loggedInUserKey).length;
   const viewerIsOwner = loggedInUserKey && isOwnerRole(staff, roles, loggedInUserKey);
   const canViewPersonal = (key) => key === loggedInUserKey || !isOwnerRole(staff, roles, key);
   const myPendingOffers = tasks.filter((t) => t.pending_approval && t.staff_key === loggedInUserKey);
@@ -153,9 +158,18 @@ function AppShell({ data, setData }) {
 
   const openNotifications = () => {
     setNotifOpen(true);
-    if (unreadCount > 0) {
-      markNotificationsRead(loggedInUserKey)
-        .then(() => setNotifications((n) => n.map((x) => ({ ...x, read: true }))))
+    if (unreadAlertCount > 0) {
+      markNotificationsRead(loggedInUserKey, 'alert')
+        .then(() => setNotifications((n) => n.map((x) => (isMemo(x) ? x : { ...x, read: true }))))
+        .catch(() => {});
+    }
+  };
+
+  const openMemos = () => {
+    setMemoOpen(true);
+    if (notifications.some((n) => !n.read && isMemo(n))) {
+      markNotificationsRead(loggedInUserKey, 'memo')
+        .then(() => setNotifications((n) => n.map((x) => (isMemo(x) ? { ...x, read: true } : x))))
         .catch(() => {});
     }
   };
@@ -185,7 +199,7 @@ function AppShell({ data, setData }) {
   };
 
   const onClearNotifications = () => {
-    setNotifications((n) => n.filter((x) => x.type === 'memo'));
+    setNotifications((n) => n.filter(isMemo));
     clearNotifications(loggedInUserKey).catch(() => {});
   };
 
@@ -849,12 +863,20 @@ function AppShell({ data, setData }) {
               </svg>
             </button>
           )}
-          <button type="button" onClick={openNotifications} className="relative w-7 h-7 flex items-center justify-center rounded-full hover:bg-stone-100 flex-shrink-0">
+          <button type="button" onClick={openMemos} className="relative w-7 h-7 flex items-center justify-center rounded-full hover:bg-stone-100 flex-shrink-0" aria-label="メモ">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-stone-600">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            {unreadMemoCount > 0 && (
+              <span className="absolute top-0.5 right-0.5 w-[7px] h-[7px] rounded-full bg-[#E24B4A] border border-white" />
+            )}
+          </button>
+          <button type="button" onClick={openNotifications} className="relative w-7 h-7 flex items-center justify-center rounded-full hover:bg-stone-100 flex-shrink-0" aria-label="通知">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-stone-600">
               <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
             </svg>
-            {unreadCount > 0 && (
+            {unreadAlertCount > 0 && (
               <span className="absolute top-0.5 right-0.5 w-[7px] h-[7px] rounded-full bg-[#E24B4A] border border-white" />
             )}
           </button>
@@ -989,10 +1011,16 @@ function AppShell({ data, setData }) {
         onClose={() => setNotifOpen(false)}
         notifications={notifications}
         onDeleteNotification={onDeleteNotification}
-        onRetractMemo={onRetractMemo}
         onClearNotifications={onClearNotifications}
-        onOpenMemoCompose={() => { setNotifOpen(false); setQuickAddMode('memo'); setQuickAddOpen(true); }}
         onEnablePush={() => subscribeToPush(loggedInUserKey)}
+      />
+      <MemoPanel
+        open={memoOpen}
+        onClose={() => setMemoOpen(false)}
+        notifications={notifications}
+        onDeleteNotification={onDeleteNotification}
+        onRetractMemo={onRetractMemo}
+        onOpenMemoCompose={() => { setMemoOpen(false); setQuickAddMode('memo'); setQuickAddOpen(true); }}
       />
       <CalendarModal
         open={calendarOpen}
