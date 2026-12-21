@@ -345,7 +345,7 @@ const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'auto', staff
 
 function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(template?.name || '');
-  const [storeWork, setStoreWork] = useState(!!template?.store_work);
+  const [storeWork, setStoreWork] = useState(hasStoreSteps(template));
   const [steps, setSteps] = useState(() => (template?.steps?.length ? template.steps.map((s) => ({ ...emptyStep(), ...s })) : [emptyStep()]));
   const people = selectableStaff(staff);
   const setStep = (i, patch) => setSteps((ss) => ss.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -360,12 +360,14 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   })));
   const save = () => {
     const n = name.trim();
-    const clean = steps.filter((s) => s.title.trim()).map((s) => {
+    // 店舗別作業をオフにしたら、重複作業の印と店舗だけの作業は保存しない
+    const clean = steps.filter((s) => s.title.trim() && (storeWork || !s.store)).map((s) => {
       const { dup, ...rest } = s;
-      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(dup && !s.store ? { dup: true } : {}) };
+      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(storeWork && dup && !s.store ? { dup: true } : {}) };
     });
-    if (!n || !clean.some((s) => !s.store || storeWork)) return;
-    onSave({ ...(template || {}), name: n, store_work: storeWork, steps: clean });
+    if (!n || !clean.length) return;
+    const { store_work, ...base } = template || {};
+    onSave({ ...base, name: n, steps: clean });
     onCancel();
   };
 

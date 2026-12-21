@@ -17,7 +17,8 @@ export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === (v === 'reque
 //   重複作業     : 共通の作業のうち dup: true のもの。生成時に選んだ店舗ごとに「作業名（店舗名）」で作る
 //   店舗だけの作業: store を持つ作業。生成時にその店舗を選んだときだけ作る
 // 生成時に店舗を1つも選ばなければ、重複作業は共通の作業として1つだけ作り、店舗だけの作業は作らない
-export const hasStoreSteps = (template) => !!template?.store_work;
+// 「店舗別作業」はデータベースに別の項目を持たず、重複作業か店舗だけの作業が1つでもあればオンとみなす
+export const hasStoreSteps = (template) => (template?.steps || []).some((s) => s.dup || s.store);
 export const commonSteps = (template) => (template?.steps || []).filter((s) => !s.store);
 export const storeOnlySteps = (template, store) => (template?.steps || []).filter((s) => s.store === store);
 export { STORE_INFO, STORE_KEYS };

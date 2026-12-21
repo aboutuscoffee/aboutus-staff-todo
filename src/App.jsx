@@ -660,7 +660,7 @@ function AppShell({ data, setData }) {
   };
 
   const onSaveWorkTemplate = (template) => {
-    upsertWorkTemplate({ ...template, edited_at: new Date().toISOString() }).then(() => showToast()).catch(() => showToast('保存に失敗しました', 'error'));
+    upsertWorkTemplate({ ...template, edited_at: new Date().toISOString() }).then(() => showToast()).catch((e) => { console.error('work_templates', e); showToast('保存に失敗しました', 'error'); });
   };
   const onDeleteWorkTemplate = (id) => removeWorkTemplateRow(id).then(() => showToast('削除しました')).catch(() => showToast('削除に失敗しました', 'error'));
 
