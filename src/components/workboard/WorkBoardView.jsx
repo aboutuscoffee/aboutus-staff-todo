@@ -207,9 +207,9 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
       <button type="button" onClick={() => { setDraft(itemAssign(item)); setOpen((v) => !v); }}
         className="w-full grid grid-cols-[minmax(0,1fr)_4.5em_38px_68px] sm:grid-cols-[minmax(0,1fr)_minmax(0,9em)_48px_72px] gap-2 items-center px-3 py-[7px] text-left hover:bg-stone-50"
         aria-expanded={open}>
-        <span className={`text-[13px] truncate ${done ? 'text-stone-400' : ''}`}>{item.title}</span>
-        <span className={`text-[12px] truncate ${item.kind === 'pool' ? 'text-stone-400' : 'text-stone-600'}`}>{who}</span>
-        <span className={`text-[12px] text-right tabular-nums ${late ? 'text-[#A32D2D] font-semibold' : 'text-stone-500'}`}>{shortDate(item.deadline)}</span>
+        <span className={`text-[13px] truncate ${done ? 'text-stone-400 line-through' : ''}`}>{item.title}</span>
+        <span className={`text-[12px] truncate ${item.kind === 'pool' || done ? 'text-stone-400' : 'text-stone-600'}`}>{who}</span>
+        <span className={`text-[12px] text-right tabular-nums ${late ? 'text-[#A32D2D] font-semibold' : done ? 'text-stone-400' : 'text-stone-500'}`}>{shortDate(item.deadline)}</span>
         <span className={`text-[10px] leading-[16px] px-[5px] rounded-full text-center whitespace-nowrap justify-self-start ${chip.c}`}>{chip.l}</span>
       </button>
       {open && (
@@ -303,7 +303,7 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
     <div className="rounded-xl border border-stone-200 bg-white mb-3 overflow-hidden">
       {/* 案件の見出し：左の太線と薄い背景で、案件の区切りが一目で分かるようにする */}
       <div className="flex items-center gap-2 pl-2.5 pr-3 py-2.5 bg-stone-50 border-l-[4px] border-stone-800">
-        <span className="text-[15px] font-bold truncate">{project.name}</span>
+        <span className="text-[17px] font-bold truncate text-[#7D2804]">{project.name}</span>
         {project.base_date && <span className="text-[11px] text-stone-500 whitespace-nowrap">{fmtDate(project.base_date)}</span>}
         <span className={`text-[10px] leading-[16px] px-[6px] rounded-full whitespace-nowrap ${p.done === p.total && p.total ? 'bg-[#E1F5EE] text-[#085041]' : 'bg-white border border-stone-200 text-stone-600'}`}>完了 {p.done}/{p.total}</span>
         <span className="ml-auto flex gap-2 flex-shrink-0">
@@ -522,9 +522,9 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
   return (
     <div className="rounded-xl border border-stone-100 bg-white px-3 py-2.5 mb-2.5">
       <div className="flex justify-between items-center gap-2 mb-1">
-        <span className="text-[14px] font-semibold">
+        <span className="text-[16px] font-bold">
           {template.name}
-          {hasStoreSteps(template) && <span className="ml-2 text-[11px] font-normal text-stone-500">店舗別作業あり</span>}
+          {hasStoreSteps(template) && <span className="ml-2 text-[11px] font-normal text-stone-400">店舗別作業あり</span>}
         </span>
         <div className="flex gap-3 flex-shrink-0">
           <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={onGenerate}>＋ 生成</button>
@@ -533,18 +533,18 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
       </div>
       <div className="divide-y divide-stone-100">
         {[...commonSteps(template), ...(hasStoreSteps(template) ? STORE_KEYS.flatMap((k) => (template.steps || []).filter((s) => s.store === k)) : [])].map((s, i) => (
-          <div key={i} className="py-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-            <span className="flex-1 min-w-[140px]">{s.title}</span>
-            {hasStoreSteps(template) && s.dup && !s.store && <span className="text-stone-500">店舗ごとに重複</span>}
-            {s.store && <span className="text-stone-500">{STORE_INFO[s.store]?.label || ''}のみ</span>}
-            <span className="text-stone-500">{Number(s.offset) > 0 ? `${s.offset}日前` : Number(s.offset) < 0 ? `${-s.offset}日後` : '当日'}</span>
-            <span className="text-stone-500">
+          <div key={i} className="py-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-stone-400">
+            <span className="flex-1 min-w-[140px] text-[13.5px] text-stone-900">{s.title}</span>
+            {hasStoreSteps(template) && s.dup && !s.store && <span>店舗ごとに重複</span>}
+            {s.store && <span>{STORE_INFO[s.store]?.label || ''}のみ</span>}
+            <span>{Number(s.offset) > 0 ? `${s.offset}日前` : Number(s.offset) < 0 ? `${-s.offset}日後` : '当日'}</span>
+            <span>
               {workModeLabel(s.mode)}
               {hasStoreSteps(template) && s.dup && !s.store && s.store_staff
                 ? `：${STORE_KEYS.filter((k) => s.store_staff[k]?.length).map((k) => `${STORE_INFO[k].label} ${s.store_staff[k].map((x) => nameOf(staff, x)).join('・')}`).join(' / ')}`
                 : s.staff_keys?.length ? `：${s.staff_keys.map((k) => nameOf(staff, k)).join('・')}` : ''}
             </span>
-            {s.notify_keys?.length > 0 && <span className="text-stone-500">完了通知：{s.notify_keys.map((k) => nameOf(staff, k)).join('・')}</span>}
+            {s.notify_keys?.length > 0 && <span>完了通知：{s.notify_keys.map((k) => nameOf(staff, k)).join('・')}</span>}
           </div>
         ))}
       </div>
