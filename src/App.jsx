@@ -28,8 +28,10 @@ import PersonalView from './components/personal/PersonalView';
 import OwnerView from './components/owner/OwnerView';
 import OwnerReviewQueue from './components/owner/OwnerReviewQueue';
 import PrintRecord from './components/personal/PrintRecord';
+import WorkBoardView from './components/workboard/WorkBoardView';
+import { workText, replaceProjectName } from './lib/workBoard';
 
-const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', settings: '設定', owner: 'オーナーページ' };
+const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', workboard: '作業ボード（進捗一覧）', worktemplates: '作業ボード（テンプレート）', settings: '設定', owner: 'オーナーページ' };
 const MONTHLY_EVAL_START_YM = '2026-07';
 
 export default function App() {
@@ -93,7 +95,7 @@ function AppShell({ data, setData }) {
   const [memoOpen, setMemoOpen] = useState(false);
   const [dismissedOfferIds, setDismissedOfferIds] = useState([]);
 
-  const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links } = data;
+  const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links, workTemplates, workProjects, workBoardReady } = data;
   const loggedInStaff = staff.find((s) => s.key === loggedInUserKey);
   const isMemo = (n) => MEMO_TYPES.includes(n.type);
   const unreadAlertCount = notifications.filter((n) => !n.read && !isMemo(n)).length;
@@ -239,6 +241,8 @@ function AppShell({ data, setData }) {
   const upsertManual = upsertInto('manuals', 'manuals', 'id');
   const upsertLinkCategory = upsertInto('linkCategories', 'link_categories', 'id');
   const upsertLink = upsertInto('links', 'links', 'id');
+  const upsertWorkTemplate = upsertInto('workTemplates', 'work_templates', 'id');
+  const upsertWorkProject = upsertInto('workProjects', 'work_projects', 'id');
 
   const removeTask = removeFrom('tasks', 'tasks', 'id');
   const removePool = removeFrom('poolTasks', 'pool_tasks', 'id');
@@ -254,6 +258,8 @@ function AppShell({ data, setData }) {
   const removeManualRow = removeFrom('manuals', 'manuals', 'id');
   const removeLinkCategoryRow = removeFrom('linkCategories', 'link_categories', 'id');
   const removeLinkRow = removeFrom('links', 'links', 'id');
+  const removeWorkTemplateRow = removeFrom('workTemplates', 'work_templates', 'id');
+  const removeWorkProjectRow = removeFrom('workProjects', 'work_projects', 'id');
 
   // --- 繰り返しタスクの自動生成（常に本日から1ヶ月先まで生成しておく） ---
   const generateOccurrencesFor = useCallback((rt, currentTasks) => {
@@ -292,7 +298,7 @@ function AppShell({ data, setData }) {
   const trySettings = () => { setCollapsed(true); setView('settings'); };
 
   // --- 全員一覧・担当者募集プール ---
-  const onAddPool = (text, kind, deadline, priority, targetKeys, broadcastAll, excludeOwner) => {
+  const onAddPool = (text, kind, deadline, priority, targetKeys, broadcastAll, excludeOwner, extra = {}) => {
     if (kind === 'assign' && !isAdminRole(staff, roles, loggedInUserKey)) return;
     if (kind === 'todo' && broadcastAll && (!targetKeys || !targetKeys.length)) {
       const recipientKeys = staff
@@ -301,7 +307,7 @@ function AppShell({ data, setData }) {
       Promise.all(recipientKeys.map((key) => upsertTask({
         staff_key: key, text, duty: 'その他', priority: priority || 'mid', status: '',
         done: false, done_date: null, deadline: deadline || today, workdate: today, minutes: null,
-        from_pool: true, offered_by: loggedInUserKey,
+        from_pool: true, offered_by: loggedInUserKey, ...extra,
       }))).then(() => {
         showToast();
         notify(loggedInUserKey, 'pool_posted', `「${text}」を全員のタスクとして配布しました`);
@@ -315,7 +321,7 @@ function AppShell({ data, setData }) {
       upsertTask({
         staff_key: recipientKey, text, duty: 'その他', priority: priority || 'mid', status: '',
         done: false, done_date: null, deadline: deadline || today, workdate: today, minutes: null,
-        from_pool: true, pending_approval: true, offered_by: loggedInUserKey,
+        from_pool: true, pending_approval: true, offered_by: loggedInUserKey, ...extra,
       }).then(() => {
         showToast();
         notify(loggedInUserKey, 'pool_posted', `「${text}」を${recipientName}さんに依頼しました`);
@@ -324,7 +330,7 @@ function AppShell({ data, setData }) {
       return;
     }
     const recipients = targetKeys && targetKeys.length ? targetKeys : staff.filter((s) => s.is_active && s.key !== loggedInUserKey).map((s) => s.key);
-    upsertPool({ text, kind, deadline, workdate: null, minutes: null, priority: priority || 'mid', target_keys: targetKeys && targetKeys.length ? targetKeys : null, created_by: loggedInUserKey, created_at: today }).then(() => {
+    upsertPool({ text, kind, deadline, workdate: null, minutes: null, priority: priority || 'mid', target_keys: targetKeys && targetKeys.length ? targetKeys : null, created_by: loggedInUserKey, created_at: today, ...extra }).then(() => {
       showToast();
       notify(loggedInUserKey, 'pool_posted', `「${text}」を依頼タスクとして投稿しました`);
       recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`));
@@ -362,7 +368,7 @@ function AppShell({ data, setData }) {
     if (p.kind === 'assign') {
       if (!s.duties.includes(p.text)) await upsertStaff({ ...s, duties: [...s.duties, p.text] });
     } else {
-      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null });
+      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null, work_project_id: p.work_project_id ?? null, work_order: p.work_order ?? null });
     }
     if (p.created_by && p.created_by !== staffKey) {
       notify(p.created_by, 'pool_claimed', `「${p.text}」を${s.name}さんが受け取りました`);
@@ -510,6 +516,113 @@ function AppShell({ data, setData }) {
     }).then(() => showToast('PDFをアップロードしました')).catch(() => showToast('アップロードに失敗しました'));
   };
   const onDeleteLink = (id) => removeLinkRow(id);
+
+  // --- 作業ボード（テンプレートから不定期作業をタスク化） ---
+  // assign.type: 'assign'（担当者にする）/ 'request'（指名して依頼・受け取り承認あり）/ 'open'（担当者を募集）
+  const createWorkItem = async (project, { title, deadline, order, assign }) => {
+    const text = workText(project.name, title);
+    const link = { work_project_id: project.id, work_order: order };
+    const due = deadline || today;
+    if (assign.type === 'open') {
+      const targets = assign.targets || [];
+      await upsertPool({ text, kind: 'todo', deadline: due, workdate: null, minutes: null, priority: 'mid', target_keys: targets.length ? targets : null, created_by: loggedInUserKey, created_at: today, ...link });
+      const recipients = targets.length ? targets : staff.filter((s) => s.is_active && s.key !== loggedInUserKey).map((s) => s.key);
+      recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`));
+      return;
+    }
+    const isRequest = assign.type === 'request';
+    await upsertTask({
+      staff_key: assign.key, text, duty: 'その他', priority: 'mid', status: '', done: false, done_date: null,
+      deadline: due, workdate: today, minutes: null, restricted: false,
+      from_pool: isRequest, pending_approval: isRequest,
+      offered_by: assign.key === loggedInUserKey ? null : loggedInUserKey, ...link,
+    });
+    if (assign.key === loggedInUserKey) return;
+    if (isRequest) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
+    else notify(assign.key, 'work_assigned', `作業ボードから「${text}」の担当になりました`);
+  };
+
+  const onGenerateWork = async ({ template, name, baseDate, rows }) => {
+    try {
+      const project = await upsertWorkProject({ name, template_id: template.id, template_name: template.name, base_date: baseDate || null, created_by: loggedInUserKey });
+      for (const row of rows) await createWorkItem(project, row);
+      showToast(`${rows.length}件のタスクを配りました`);
+    } catch {
+      showToast('生成に失敗しました', 'error');
+    }
+  };
+
+  const onAddWorkItem = (project, row) => {
+    createWorkItem(project, row).then(() => showToast()).catch(() => showToast('追加に失敗しました', 'error'));
+  };
+
+  const onToggleWorkDone = (item) => {
+    if (item.kind === 'task') onToggleTaskDone(item.row.staff_key, item.id);
+  };
+
+  // 担当の変更。タスク⇔募集の切り替えは行を作り直し、担当者の変更はタスクをそのまま更新する
+  const onReassignWorkItem = async (item, assign) => {
+    const project = workProjects.find((p) => p.id === item.row.work_project_id);
+    if (!project) return;
+    try {
+      if (item.kind === 'task' && assign.type !== 'open') {
+        const t = item.row;
+        const isRequest = assign.type === 'request';
+        if (t.staff_key === assign.key && !!t.pending_approval === isRequest) return;
+        await upsertTask({ ...t, staff_key: assign.key, pending_approval: isRequest, from_pool: isRequest || !!t.from_pool, offered_by: assign.key === loggedInUserKey ? t.offered_by : loggedInUserKey });
+        if (assign.key !== loggedInUserKey) {
+          if (isRequest) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${t.text}」の依頼が届きました`, loggedInUserKey);
+          else notify(assign.key, 'work_assigned', `作業ボードから「${t.text}」の担当になりました`);
+        }
+        if (t.staff_key !== assign.key && t.staff_key !== loggedInUserKey) notify(t.staff_key, 'work_assigned', `「${t.text}」の担当が${staff.find((s) => s.key === assign.key)?.name || ''}さんに変わりました`);
+      } else if (item.kind === 'pool' && assign.type === 'open') {
+        await upsertPool({ ...item.row, target_keys: assign.targets?.length ? assign.targets : null });
+      } else {
+        if (item.kind === 'task') await removeTask(item.id); else await removePool(item.id);
+        await createWorkItem(project, { title: item.title, deadline: item.deadline, order: item.order === 999 ? null : item.order, assign });
+      }
+      showToast('担当を変更しました');
+    } catch {
+      showToast('変更に失敗しました', 'error');
+    }
+  };
+
+  const onDeleteWorkItem = (item) => (item.kind === 'task' ? removeTask(item.id) : removePool(item.id)).catch(() => showToast('削除に失敗しました', 'error'));
+
+  const onSaveWorkProject = async (project, fields, shiftDays) => {
+    try {
+      const saved = await upsertWorkProject({ ...project, ...fields, edited_at: new Date().toISOString() });
+      const renamed = saved.name !== project.name;
+      if (renamed || shiftDays) {
+        const shift = (d) => (d && shiftDays ? addDays(d, shiftDays) : d);
+        for (const t of tasks.filter((x) => x.work_project_id === project.id)) {
+          await upsertTask({ ...t, text: renamed ? replaceProjectName(t.text, saved.name) : t.text, deadline: t.done ? t.deadline : shift(t.deadline) });
+        }
+        for (const p of poolTasks.filter((x) => x.work_project_id === project.id)) {
+          await upsertPool({ ...p, text: renamed ? replaceProjectName(p.text, saved.name) : p.text, deadline: shift(p.deadline) });
+        }
+      }
+      showToast();
+    } catch {
+      showToast('保存に失敗しました', 'error');
+    }
+  };
+
+  const onDeleteWorkProject = async (project) => {
+    try {
+      for (const t of tasks.filter((x) => x.work_project_id === project.id)) await removeTask(t.id);
+      for (const p of poolTasks.filter((x) => x.work_project_id === project.id)) await removePool(p.id);
+      await removeWorkProjectRow(project.id);
+      showToast('削除しました');
+    } catch {
+      showToast('削除に失敗しました', 'error');
+    }
+  };
+
+  const onSaveWorkTemplate = (template) => {
+    upsertWorkTemplate({ ...template, edited_at: new Date().toISOString() }).then(() => showToast()).catch(() => showToast('保存に失敗しました', 'error'));
+  };
+  const onDeleteWorkTemplate = (id) => removeWorkTemplateRow(id).then(() => showToast('削除しました')).catch(() => showToast('削除に失敗しました', 'error'));
 
   // --- 設定 ---
   const onReorderStaff = (newOrderArr) => {
@@ -663,7 +776,7 @@ function AppShell({ data, setData }) {
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
     removeTask(id).then(() => {
-      upsertPool({ text: t.text, kind: 'todo', deadline: t.deadline, workdate: null, minutes: t.minutes, created_at: today }).then(() => showToast());
+      upsertPool({ text: t.text, kind: 'todo', deadline: t.deadline, workdate: null, minutes: t.minutes, created_at: today, work_project_id: t.work_project_id ?? null, work_order: t.work_order ?? null }).then(() => showToast());
     });
   };
 
@@ -926,6 +1039,16 @@ function AppShell({ data, setData }) {
               onAddLink={onAddLinkItem} onUploadPdf={onUploadLinkPdf} onDeleteManual={onDeleteLink}
             />
           )}
+          {(view === 'workboard' || view === 'worktemplates') && (
+            <WorkBoardView
+              tab={view === 'worktemplates' ? 'templates' : 'progress'} onTab={(t) => goView(t === 'templates' ? 'worktemplates' : 'workboard')}
+              staff={staff} roles={roles} tasks={tasks} poolTasks={poolTasks}
+              workTemplates={workTemplates} workProjects={workProjects} workBoardReady={workBoardReady}
+              onGenerate={onGenerateWork} onSaveTemplate={onSaveWorkTemplate} onDeleteTemplate={onDeleteWorkTemplate}
+              onToggleDone={onToggleWorkDone} onReassign={onReassignWorkItem} onAddItem={onAddWorkItem} onDeleteItem={onDeleteWorkItem}
+              onSaveProject={onSaveWorkProject} onDeleteProject={onDeleteWorkProject}
+            />
+          )}
           {view === 'settings' && loggedInUserKey && (
             <SettingsView
               staff={staff} roles={roles}
@@ -988,7 +1111,9 @@ function AppShell({ data, setData }) {
         onAddTask={(fields) => onAddTask(loggedInUserKey, fields)}
         onAddRecurringTask={(fields) => onAddRecurringTask(loggedInUserKey, fields)}
         onAddPool={(text, kind, deadline, priority, targetKeys, broadcastAll, excludeOwner) => {
-          onAddPool(text, kind, deadline, priority, targetKeys, broadcastAll, excludeOwner);
+          const src = quickAddPrefill?.sourceTaskId ? tasks.find((t) => t.id === quickAddPrefill.sourceTaskId) : null;
+          const extra = src?.work_project_id ? { work_project_id: src.work_project_id, work_order: src.work_order ?? null } : {};
+          onAddPool(text, kind, deadline, priority, targetKeys, broadcastAll, excludeOwner, extra);
           if (quickAddPrefill?.sourceTaskId) removeTask(quickAddPrefill.sourceTaskId);
           setQuickAddPrefill(null);
         }}

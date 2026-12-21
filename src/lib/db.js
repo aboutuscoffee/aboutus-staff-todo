@@ -7,7 +7,7 @@ function stripMeta(obj) {
 }
 
 export async function fetchAll() {
-  const [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links] = await Promise.all([
+  const [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links, workTemplates, workProjects] = await Promise.all([
     supabase.from('staff').select('*').order('sort_order'),
     supabase.from('roles').select('*'),
     supabase.from('tasks').select('*'),
@@ -28,6 +28,8 @@ export async function fetchAll() {
     supabase.from('manuals').select('*').order('sort_order'),
     supabase.from('link_categories').select('*').order('sort_order'),
     supabase.from('links').select('*').order('sort_order'),
+    supabase.from('work_templates').select('*').order('sort_order'),
+    supabase.from('work_projects').select('*').order('created_at'),
   ]);
 
   for (const res of [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals]) {
@@ -75,6 +77,10 @@ export async function fetchAll() {
     // リンク一覧のテーブルが未作成でもアプリ全体は動くようにする
     linkCategories: linkCategories.error ? [] : (linkCategories.data ?? []),
     links: links.error ? [] : (links.data ?? []),
+    // 作業ボードのテーブルが未作成でもアプリ全体は動くようにする
+    workTemplates: workTemplates.error ? [] : (workTemplates.data ?? []),
+    workProjects: workProjects.error ? [] : (workProjects.data ?? []),
+    workBoardReady: !workTemplates.error && !workProjects.error,
   };
 }
 

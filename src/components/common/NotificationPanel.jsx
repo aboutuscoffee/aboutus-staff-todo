@@ -40,6 +40,7 @@ const TYPE_ICON = {
   task_offer_done: '✅',
   training_started: '🎓',
   eval_published: '📋',
+  work_assigned: '🧩',
 };
 
 const SWIPE_OPEN = -56;
