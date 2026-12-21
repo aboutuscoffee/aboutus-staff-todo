@@ -1,5 +1,6 @@
 import { addDays } from './recurrence';
 import { findRole } from './permissions';
+import { STORE_INFO, STORE_KEYS } from '../constants';
 
 // 作業ボード（不定期作業のテンプレートと案件）の共通処理
 
@@ -10,6 +11,16 @@ export const WORK_MODES = [
   { v: 'open', l: '募集する' },
 ];
 export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === v)?.l || '';
+
+// 店舗別作業：テンプレートで「店舗別作業」をオンにすると、次の2つを設定できる
+//   重複作業     : 共通の作業のうち dup: true のもの。生成時に選んだ店舗ごとに「作業名（店舗名）」で作る
+//   店舗だけの作業: store を持つ作業。生成時にその店舗を選んだときだけ作る
+// 生成時に店舗を1つも選ばなければ、重複作業は共通の作業として1つだけ作り、店舗だけの作業は作らない
+export const hasStoreSteps = (template) => !!template?.store_work;
+export const commonSteps = (template) => (template?.steps || []).filter((s) => !s.store);
+export const storeOnlySteps = (template, store) => (template?.steps || []).filter((s) => s.store === store);
+export { STORE_INFO, STORE_KEYS };
+const storeLabel = (k) => STORE_INFO[k]?.label || k;
 
 // タスク名は「【案件名】作業名」で保存し、個人ページでもどの案件の作業か分かるようにする
 export const workText = (projectName, title) => `【${projectName}】${title}`;
@@ -26,29 +37,48 @@ export function openLoad(tasks, staffKey) {
   return tasks.filter((t) => t.staff_key === staffKey && !t.done).length;
 }
 
-// テンプレートと基準日から、作られる作業と担当の案を出す。
+// テンプレートと基準日、選んだ店舗から、作られる作業と担当の案を出す。
+// 店舗ごとの作業は「作業名（伏見店）」として店舗の数だけ展開し、担当・候補はその店舗のスタッフから選ぶ。
 // assign: { type: 'assign' | 'request' | 'open', key, targets }
-export function planWork(template, baseDate, staff, roles, tasks, todayStr) {
+export function planWork(template, baseDate, staff, roles, tasks, todayStr, stores = []) {
   const pool = selectableStaff(staff);
   const activeKeys = pool.map((s) => s.key);
+  const storeOf = (k) => pool.find((s) => s.key === k)?.stores || [];
   // 自動で振るときの既定の候補：オーナーを除いた在籍スタッフ
   const defaultAuto = pool.filter((s) => !findRole(roles, s.role)?.is_owner).map((s) => s.key);
   const loads = {};
   activeKeys.forEach((k) => { loads[k] = openLoad(tasks, k); });
 
-  return (template?.steps || []).map((st, i) => {
+  // 作業を店舗ごとに展開する
+  const expanded = [];
+  const storeWork = hasStoreSteps(template);
+  const steps = template?.steps || [];
+  // 共通の作業（重複作業を含む）を先に、店舗だけの作業をそのあとに並べる
+  steps.forEach((st, si) => {
+    if (st.store) return;
+    if (storeWork && st.dup && stores.length) stores.forEach((k) => expanded.push({ st, si, store: k }));
+    else expanded.push({ st, si, store: null });
+  });
+  if (storeWork) {
+    stores.forEach((k) => steps.forEach((st, si) => { if (st.store === k) expanded.push({ st, si, store: k }); }));
+  }
+
+  return expanded.map(({ st, si, store }, i) => {
     const chosen = (st.staff_keys || []).filter((k) => activeKeys.includes(k));
+    // 店舗の作業は、その店舗に所属する人を優先する
+    const inStore = (keys) => (store ? keys.filter((k) => storeOf(k).includes(store)) : keys);
+    const chosenHere = inStore(chosen).length ? inStore(chosen) : chosen;
     const deadline = baseDate ? addDays(baseDate, -(Number(st.offset) || 0)) : todayStr;
     let assign;
-    if (st.mode === 'fixed' && chosen[0]) {
-      assign = { type: 'assign', key: chosen[0], targets: [] };
-      loads[chosen[0]] += 1;
-    } else if (st.mode === 'request' && chosen[0]) {
-      assign = { type: 'request', key: chosen[0], targets: [] };
+    if (st.mode === 'fixed' && chosenHere[0]) {
+      assign = { type: 'assign', key: chosenHere[0], targets: [] };
+      loads[chosenHere[0]] += 1;
+    } else if (st.mode === 'request' && chosenHere[0]) {
+      assign = { type: 'request', key: chosenHere[0], targets: [] };
     } else if (st.mode === 'open') {
-      assign = { type: 'open', key: '', targets: chosen };
+      assign = { type: 'open', key: '', targets: chosen.length ? chosenHere : (store ? inStore(defaultAuto) : []) };
     } else {
-      const cands = chosen.length ? chosen : defaultAuto;
+      const cands = chosenHere.length ? chosenHere : (inStore(defaultAuto).length ? inStore(defaultAuto) : defaultAuto);
       const key = [...cands].sort((a, b) => loads[a] - loads[b] || cands.indexOf(a) - cands.indexOf(b))[0];
       if (key) {
         loads[key] += 1;
@@ -57,8 +87,15 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr) {
         assign = { type: 'open', key: '', targets: [] };
       }
     }
-    return { title: st.title, order: i, deadline, assign };
+    const title = store ? `${st.title}（${storeLabel(store)}）` : st.title;
+    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign };
   });
+}
+
+// 全部のタスクが完了した日（完了日のうち一番遅い日）
+export function finishedDate(items) {
+  const dates = items.map((i) => i.row.done_date).filter(Boolean).sort();
+  return dates[dates.length - 1] || null;
 }
 
 // 案件にひも付くタスク・募集タスクを、作業ボードで扱いやすい形にまとめる

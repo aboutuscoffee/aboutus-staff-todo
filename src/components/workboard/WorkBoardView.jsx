@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { today } from '../../utils';
+import { STORE_INFO, STORE_KEYS } from '../../constants';
 import { addDays } from '../../lib/recurrence';
 import {
   WORK_MODES, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
+  hasStoreSteps, commonSteps, finishedDate,
 } from '../../lib/workBoard';
 
 const btn = 'px-2.5 py-1 rounded-md border border-stone-300 bg-white text-xs';
@@ -12,10 +14,10 @@ const input = 'px-[7px] py-1 rounded-md border border-stone-300 text-xs bg-white
 
 // 1つのタスクに出す状態は、募集中・受け取り待ち・確認待ち・未完了・完了のいずれか
 const STATE_CHIP = {
-  open: { l: '募集中', c: 'bg-[#FCEBEB] text-[#A32D2D]' },
-  pending: { l: '受け取り待ち', c: 'bg-[#FAEEDA] text-[#854F0B]' },
+  open: { l: '募集中', c: 'bg-stone-100 text-stone-500' },
+  pending: { l: '受け取り待ち', c: 'bg-stone-100 text-stone-500' },
   review: { l: '確認待ち', c: 'bg-[#EEEDFE] text-[#3C3489]' },
-  doing: { l: '未完了', c: 'bg-stone-100 text-stone-600' },
+  doing: { l: '未完了', c: 'bg-stone-100 text-stone-500' },
   done: { l: '完了', c: 'bg-[#E1F5EE] text-[#085041]' },
 };
 
@@ -90,11 +92,15 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id);
   const [name, setName] = useState('');
   const [baseDate, setBaseDate] = useState(addDays(today, 7));
+  const [stores, setStores] = useState([]);
   const template = templates.find((t) => t.id === Number(templateId)) || templates[0];
-  const initialRows = useMemo(() => planWork(template, baseDate, staff, roles, tasks, today), [template, baseDate, staff, roles, tasks]);
+  const storeStep = hasStoreSteps(template);
+  const initialRows = useMemo(() => planWork(template, baseDate, staff, roles, tasks, today, stores), [template, baseDate, staff, roles, tasks, stores]);
   const [overrides, setOverrides] = useState({});
-  const rows = initialRows.map((r, i) => ({ ...r, ...(overrides[`${template?.id}-${i}`] || {}) }));
-  const setRow = (i, patch) => setOverrides((o) => ({ ...o, [`${template?.id}-${i}`]: { ...(o[`${template?.id}-${i}`] || {}), ...patch } }));
+  const rowKey = (r) => `${template?.id}-${r.key}`;
+  const rows = initialRows.map((r) => ({ ...r, ...(overrides[rowKey(r)] || {}) }));
+  const setRow = (i, patch) => { const k = rowKey(rows[i]); setOverrides((o) => ({ ...o, [k]: { ...(o[k] || {}), ...patch } })); };
+  const toggleStore = (k) => setStores((ss) => (ss.includes(k) ? ss.filter((x) => x !== k) : STORE_KEYS.filter((x) => x === k || ss.includes(x))));
 
   const submit = () => {
     const n = name.trim();
@@ -105,7 +111,7 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
 
   return (
     <Modal title="作業を生成" onClose={onClose}
-      footer={<><button type="button" className={btn} onClick={onClose}>キャンセル</button><button type="button" className={btnDark} onClick={submit} disabled={!name.trim()}>生成してタスクを配る</button></>}>
+      footer={<><button type="button" className={btn} onClick={onClose}>キャンセル</button><button type="button" className={btnDark} onClick={submit} disabled={!name.trim() || !rows.length}>生成してタスクを配る</button></>}>
       <label className="flex flex-col gap-1">
         <span className="text-[11px] font-medium text-stone-500">テンプレート</span>
         <select value={template?.id} onChange={(e) => setTemplateId(Number(e.target.value))} className={input}>
@@ -126,11 +132,27 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
           }} className={input} />
         </label>
       </div>
+      {storeStep && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-stone-500">店舗別作業（選んだ店舗の分だけ、重複作業と店舗の作業を作ります）</span>
+          <div className="flex flex-wrap gap-1">
+            {STORE_KEYS.map((k) => {
+              const on = stores.includes(k);
+              return (
+                <button key={k} type="button" onClick={() => toggleStore(k)}
+                  className={`px-2.5 py-1 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
+                  {STORE_INFO[k].label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div>
         <div className="text-[11px] font-medium text-stone-500 mb-1">作られるタスク（担当と期限は変えられます。あとからも変更できます）</div>
         <div className="rounded-lg border border-stone-200 divide-y divide-stone-100">
           {rows.map((r, i) => (
-            <div key={i} className="p-2 grid grid-cols-1 sm:grid-cols-[1fr_120px_200px] gap-1.5 items-start">
+            <div key={r.key} className="p-2 grid grid-cols-1 sm:grid-cols-[1fr_120px_200px] gap-1.5 items-start">
               <div className="text-[13px] pt-1">{r.title}</div>
               <input type="date" value={r.deadline || ''} onChange={(e) => setRow(i, { deadline: e.target.value })} className={input} aria-label={`${r.title}の期限`} />
               <AssignPicker value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />
@@ -165,12 +187,12 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
   return (
     <div className={`border-t border-stone-100 ${open ? 'bg-stone-50' : ''}`}>
       <button type="button" onClick={() => { setDraft(itemAssign(item)); setOpen((v) => !v); }}
-        className="w-full grid grid-cols-[84px_minmax(0,1fr)_4.5em_38px] sm:grid-cols-[88px_minmax(0,1fr)_minmax(0,9em)_48px] gap-2 items-center px-3 py-[7px] text-left hover:bg-stone-50"
+        className="w-full grid grid-cols-[minmax(0,1fr)_4.5em_38px_68px] sm:grid-cols-[minmax(0,1fr)_minmax(0,9em)_48px_72px] gap-2 items-center px-3 py-[7px] text-left hover:bg-stone-50"
         aria-expanded={open}>
-        <span className={`text-[11px] px-[6px] py-[2px] rounded-full font-medium text-center whitespace-nowrap ${chip.c}`}>{chip.l}</span>
         <span className={`text-[13px] truncate ${done ? 'text-stone-400' : ''}`}>{item.title}</span>
         <span className={`text-[12px] truncate ${item.kind === 'pool' ? 'text-stone-400' : 'text-stone-600'}`}>{who}</span>
         <span className={`text-[12px] text-right tabular-nums ${late ? 'text-[#A32D2D] font-semibold' : 'text-stone-500'}`}>{shortDate(item.deadline)}</span>
+        <span className={`text-[10px] leading-[16px] px-[5px] rounded-full text-center whitespace-nowrap justify-self-start ${chip.c}`}>{chip.l}</span>
       </button>
       {open && (
         <div className="px-3 pb-2.5 pt-1 flex flex-col gap-2 text-xs">
@@ -281,25 +303,87 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
   );
 }
 
+// 完了した案件は1行に畳んでおき、タップで中のタスクを開く
+function RecentProject({ project, items, finishedOn, ...rest }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <div className="opacity-80">
+        <button type="button" onClick={() => setOpen(false)} className="text-[11px] text-stone-400 hover:text-stone-900 mb-1 px-1">閉じる</button>
+        <ProjectCard project={project} items={items} {...rest} />
+      </div>
+    );
+  }
+  return (
+    <button type="button" onClick={() => setOpen(true)}
+      className="w-full flex items-baseline gap-2 px-3 py-2 mb-1.5 rounded-xl border border-stone-100 bg-white/60 text-left hover:bg-white">
+      <span className="text-[13px] text-stone-600 truncate">{project.name}</span>
+      <span className="text-[11px] text-stone-400 whitespace-nowrap">{items.length}件</span>
+      <span className="ml-auto text-[11px] text-stone-400 whitespace-nowrap">{finishedOn ? `${fmtDate(finishedOn)} 完了` : '完了'}</span>
+    </button>
+  );
+}
+
 // ---------------- テンプレート ----------------
-const emptyStep = () => ({ title: '', offset: 0, mode: 'auto', staff_keys: [] });
+const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'auto', staff_keys: [], ...(store ? { store } : {}) });
 
 function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(template?.name || '');
+  const [storeWork, setStoreWork] = useState(!!template?.store_work);
   const [steps, setSteps] = useState(() => (template?.steps?.length ? template.steps.map((s) => ({ ...emptyStep(), ...s })) : [emptyStep()]));
   const people = selectableStaff(staff);
   const setStep = (i, patch) => setSteps((ss) => ss.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const move = (i, d) => setSteps((ss) => { const n = [...ss]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
+  // 並べ替えは同じグループ（共通の作業／同じ店舗の作業）の中で行う
+  const neighbor = (i, d) => {
+    for (let j = i + d; j >= 0 && j < steps.length; j += d) if ((steps[j].store || null) === (steps[i].store || null)) return j;
+    return -1;
+  };
+  const move = (i, d) => { const j = neighbor(i, d); if (j < 0) return; setSteps((ss) => { const n = [...ss]; [n[i], n[j]] = [n[j], n[i]]; return n; }); };
   const toggleStaff = (i, k) => setSteps((ss) => ss.map((s, j) => (j !== i ? s : {
     ...s, staff_keys: s.staff_keys.includes(k) ? s.staff_keys.filter((x) => x !== k) : [...s.staff_keys, k],
   })));
   const save = () => {
     const n = name.trim();
-    const clean = steps.filter((s) => s.title.trim()).map((s) => ({ ...s, title: s.title.trim(), offset: Number(s.offset) || 0 }));
-    if (!n || !clean.length) return;
-    onSave({ ...(template || {}), name: n, steps: clean });
+    const clean = steps.filter((s) => s.title.trim()).map((s) => {
+      const { dup, ...rest } = s;
+      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(dup && !s.store ? { dup: true } : {}) };
+    });
+    if (!n || !clean.some((s) => !s.store || storeWork)) return;
+    onSave({ ...(template || {}), name: n, store_work: storeWork, steps: clean });
     onCancel();
   };
+
+  const stepCard = (s, i) => (
+    <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 flex flex-col gap-1.5">
+      <div className="flex gap-1.5 items-center">
+        <input type="text" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} placeholder="作業名" className={`${input} flex-1`} />
+        <button type="button" disabled={neighbor(i, -1) < 0} onClick={() => move(i, -1)} className="text-stone-400 hover:text-stone-900 px-1 disabled:opacity-30" aria-label="上へ">↑</button>
+        <button type="button" disabled={neighbor(i, 1) < 0} onClick={() => move(i, 1)} className="text-stone-400 hover:text-stone-900 px-1 disabled:opacity-30" aria-label="下へ">↓</button>
+        <button type="button" onClick={() => setSteps((ss) => ss.filter((_, j) => j !== i))} className="text-stone-400 hover:text-[#A32D2D] px-1" aria-label="この作業を外す">✕</button>
+      </div>
+      <div className="flex gap-1.5 flex-wrap items-center">
+        <span className="text-[11px] text-stone-500">期限：基準日の</span>
+        <input type="number" value={s.offset} onChange={(e) => setStep(i, { offset: e.target.value })} className={`${input} w-16`} aria-label="何日前" />
+        <span className="text-[11px] text-stone-500">日前</span>
+        <select value={s.mode} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
+          {WORK_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '担当者' : '候補'}</span>
+        {people.map((p) => {
+          const on = s.staff_keys.includes(p.key);
+          return (
+            <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key)}
+              className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
+              {p.name}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const common = steps.map((s, i) => ({ s, i })).filter(({ s }) => !s.store);
 
   return (
     <Modal title={template ? 'テンプレートを編集' : 'テンプレートを作る'} onClose={onCancel}
@@ -316,37 +400,40 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
       <p className="text-[11px] text-stone-500 leading-relaxed m-0">
         「日前」は基準日の何日前が期限か（当日は0、後なら-1など）。「自動」は担当・候補の中で、いま担当している未完了タスクが一番少ない人に振り分けます（候補を選ばなければオーナー以外の全員）。「固定」「依頼」は最初に選んだ人です。
       </p>
-      {steps.map((s, i) => (
-        <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 flex flex-col gap-1.5">
-          <div className="flex gap-1.5 items-center">
-            <input type="text" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} placeholder="作業名" className={`${input} flex-1`} />
-            <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="text-stone-400 hover:text-stone-900 px-1 disabled:opacity-30" aria-label="上へ">↑</button>
-            <button type="button" disabled={i === steps.length - 1} onClick={() => move(i, 1)} className="text-stone-400 hover:text-stone-900 px-1 disabled:opacity-30" aria-label="下へ">↓</button>
-            <button type="button" onClick={() => setSteps((ss) => ss.filter((_, j) => j !== i))} className="text-stone-400 hover:text-[#A32D2D] px-1" aria-label="この作業を外す">✕</button>
+      <div className="text-[12px] font-semibold">作業</div>
+      {common.map(({ s, i }) => stepCard(s, i))}
+      <button type="button" onClick={() => setSteps((ss) => [...ss, emptyStep()])} className={`${btn} self-start`}>＋ 作業を追加</button>
+
+      <label className="flex items-center gap-2 mt-2 text-[12px] font-semibold">
+        <input type="checkbox" checked={storeWork} onChange={(e) => setStoreWork(e.target.checked)} />
+        店舗別作業
+      </label>
+      {storeWork && (
+        <div className="flex flex-col gap-3 pl-1 border-l-2 border-stone-200 ml-1.5 pl-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-stone-600">重複作業を選択する</span>
+            <span className="text-[11px] text-stone-500">チェックした作業は、生成するときに選んだ店舗ごとに「作業名（店舗名）」で作られます。</span>
+            {common.filter(({ s }) => s.title.trim()).map(({ s, i }) => (
+              <label key={i} className="flex items-center gap-2 text-xs py-0.5">
+                <input type="checkbox" checked={!!s.dup} onChange={(e) => setStep(i, { dup: e.target.checked })} />
+                {s.title}
+              </label>
+            ))}
+            {!common.some(({ s }) => s.title.trim()) && <span className="text-[11px] text-stone-400">先に作業を入れてください</span>}
           </div>
-          <div className="flex gap-1.5 flex-wrap items-center">
-            <span className="text-[11px] text-stone-500">期限：基準日の</span>
-            <input type="number" value={s.offset} onChange={(e) => setStep(i, { offset: e.target.value })} className={`${input} w-16`} aria-label="何日前" />
-            <span className="text-[11px] text-stone-500">日前</span>
-            <select value={s.mode} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
-              {WORK_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '担当者' : '候補'}</span>
-            {people.map((p) => {
-              const on = s.staff_keys.includes(p.key);
-              return (
-                <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key)}
-                  className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
-                  {p.name}
-                </button>
-              );
-            })}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium text-stone-600">店舗別作業を作成する</span>
+            <span className="text-[11px] text-stone-500">その店舗を選んで生成したときだけ作られる作業です。</span>
+            {STORE_KEYS.map((k) => (
+              <div key={k} className="flex flex-col gap-1.5">
+                <div className="text-[11px] font-semibold text-stone-600 mt-1">{STORE_INFO[k].label}</div>
+                {steps.map((s, i) => (s.store === k ? stepCard(s, i) : null))}
+                <button type="button" onClick={() => setSteps((ss) => [...ss, emptyStep(k)])} className={`${btn} self-start`}>＋ {STORE_INFO[k].label}の作業を追加</button>
+              </div>
+            ))}
           </div>
         </div>
-      ))}
-      <button type="button" onClick={() => setSteps((ss) => [...ss, emptyStep()])} className={`${btn} self-start`}>＋ 作業を追加</button>
+      )}
     </Modal>
   );
 }
@@ -355,16 +442,21 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
   return (
     <div className="rounded-xl border border-stone-100 bg-white px-3 py-2.5 mb-2.5">
       <div className="flex justify-between items-center gap-2 mb-1">
-        <span className="text-[14px] font-semibold">{template.name}</span>
+        <span className="text-[14px] font-semibold">
+          {template.name}
+          {hasStoreSteps(template) && <span className="ml-2 text-[11px] font-normal text-stone-500">店舗別作業あり</span>}
+        </span>
         <div className="flex gap-3 flex-shrink-0">
           <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={onGenerate}>＋ 生成</button>
           <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={onEdit}>編集</button>
         </div>
       </div>
       <div className="divide-y divide-stone-100">
-        {(template.steps || []).map((s, i) => (
+        {[...commonSteps(template), ...(hasStoreSteps(template) ? STORE_KEYS.flatMap((k) => (template.steps || []).filter((s) => s.store === k)) : [])].map((s, i) => (
           <div key={i} className="py-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
             <span className="flex-1 min-w-[140px]">{s.title}</span>
+            {hasStoreSteps(template) && s.dup && !s.store && <span className="text-stone-500">店舗ごとに重複</span>}
+            {s.store && <span className="text-stone-500">{STORE_INFO[s.store]?.label || ''}のみ</span>}
             <span className="text-stone-500">{Number(s.offset) > 0 ? `${s.offset}日前` : Number(s.offset) < 0 ? `${-s.offset}日後` : '当日'}</span>
             <span className="text-stone-500">
               {workModeLabel(s.mode)}
@@ -383,7 +475,6 @@ export default function WorkBoardView({
   onGenerate, onSaveTemplate, onDeleteTemplate,
   onToggleDone, onReassign, onAddItem, onDeleteItem, onSaveProject, onDeleteProject,
 }) {
-  const [showDone, setShowDone] = useState(false);
   const [generating, setGenerating] = useState(null);
   const [editingTemplate, setEditingTemplate] = useState(null);
 
@@ -393,7 +484,14 @@ export default function WorkBoardView({
   }).sort((a, b) => String(a.project.base_date || '9').localeCompare(String(b.project.base_date || '9'))), [workProjects, tasks, poolTasks]);
 
   const active = projects.filter((x) => !x.prog.finished);
-  const list = showDone ? projects : active;
+  // すべて完了した案件は、最後の完了日から3週間「最近完了した作業」に残す
+  const recentFrom = addDays(today, -21);
+  const recent = projects
+    .filter((x) => x.prog.finished)
+    .map((x) => ({ ...x, finishedOn: finishedDate(x.items) }))
+    .filter((x) => !x.finishedOn || x.finishedOn >= recentFrom)
+    .sort((a, b) => String(b.finishedOn || '').localeCompare(String(a.finishedOn || '')));
+  const list = active;
   const allItems = active.flatMap((x) => x.items).filter((i) => i.state !== 'done');
   const overdue = allItems.filter((i) => i.deadline && i.deadline < today).length;
   const templates = [...workTemplates].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id);
@@ -417,8 +515,8 @@ export default function WorkBoardView({
   const count = (st) => allItems.filter((i) => i.state === st).length;
   const summary = [
     ['残り', allItems.length, false],
-    ['募集中', count('open'), count('open') > 0],
-    ['受け取り待ち', count('pending'), count('pending') > 0],
+    ['募集中', count('open'), false],
+    ['受け取り待ち', count('pending'), false],
     ['確認待ち', count('review'), false],
     ['期限切れ', overdue, overdue > 0],
   ];
@@ -441,10 +539,6 @@ export default function WorkBoardView({
                 {l} <b className={`text-[15px] ${hot ? 'text-[#A32D2D]' : 'text-stone-900'}`}>{n}</b>
               </span>
             ))}
-            <label className="ml-auto flex items-center gap-1 text-[11px] text-stone-500">
-              <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
-              完了した案件も表示
-            </label>
           </div>
           {list.map(({ project, items }) => (
             <ProjectCard key={project.id} project={project} items={items} staff={staff}
@@ -456,6 +550,16 @@ export default function WorkBoardView({
               {projects.length ? '進行中の作業はありません。' : 'まだ作業がありません。'}
               <br />右上の「＋ 作業を生成」から、テンプレートを選んで作業を作れます。
             </div>
+          )}
+          {recent.length > 0 && (
+            <>
+              <div className="text-[11px] font-semibold text-stone-500 mt-5 mb-1.5 px-1">最近完了した作業（3週間）</div>
+              {recent.map(({ project, items, finishedOn }) => (
+                <RecentProject key={project.id} project={project} items={items} finishedOn={finishedOn} staff={staff}
+                  onToggleDone={onToggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
+                  onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
+              ))}
+            </>
           )}
         </>
       )}
