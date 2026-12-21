@@ -30,6 +30,9 @@ alter table public.tasks add column if not exists work_project_id bigint referen
 alter table public.tasks add column if not exists work_order integer;
 alter table public.pool_tasks add column if not exists work_project_id bigint references public.work_projects(id) on delete set null;
 alter table public.pool_tasks add column if not exists work_order integer;
+-- 完了したら通知するスタッフ（テンプレートの作業ごとの設定を、生成時にタスクへ写す）
+alter table public.tasks add column if not exists work_notify_keys text[];
+alter table public.pool_tasks add column if not exists work_notify_keys text[];
 
 alter table public.work_templates enable row level security;
 alter table public.work_projects enable row level security;

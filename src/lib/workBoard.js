@@ -87,7 +87,7 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
       }
     }
     const title = store ? `${st.title}（${storeLabel(store)}）` : st.title;
-    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign };
+    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, notifyKeys: st.notify_keys || [] };
   });
 }
 

@@ -84,6 +84,21 @@ function AssignPicker({ value, onChange, staff }) {
   );
 }
 
+// 生成画面の担当：テンプレートで決まった担当をそのまま表示する。例外のときだけ「変更」で選び直せる
+function GenAssign({ value, onChange, staff }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <AssignPicker value={value} onChange={onChange} staff={staff} />;
+  const label = value.type === 'open'
+    ? `募集（${value.targets?.length ? value.targets.map((k) => nameOf(staff, k)).join('・') : '全員'}）`
+    : `${nameOf(staff, value.key)}に依頼`;
+  return (
+    <div className="flex items-center gap-2 pt-1 text-[12px]">
+      <span className="text-stone-700 truncate">{label}</span>
+      <button type="button" onClick={() => setEditing(true)} className="text-[11px] text-stone-400 hover:text-stone-900 ml-auto flex-shrink-0">変更</button>
+    </div>
+  );
+}
+
 // ---------------- 作業を生成 ----------------
 function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGenerate, onClose }) {
   const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id);
@@ -146,13 +161,13 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
         </div>
       )}
       <div>
-        <div className="text-[11px] font-medium text-stone-500 mb-1">作られるタスク（担当と期限は変えられます。あとからも変更できます）</div>
+        <div className="text-[11px] font-medium text-stone-500 mb-1">作られるタスク（担当はテンプレートの設定のまま依頼します。期限は変えられます）</div>
         <div className="rounded-lg border border-stone-200 divide-y divide-stone-100">
           {rows.map((r, i) => (
             <div key={r.key} className="p-2 grid grid-cols-1 sm:grid-cols-[1fr_120px_200px] gap-1.5 items-start">
               <div className="text-[13px] pt-1">{r.title}</div>
               <input type="date" value={r.deadline || ''} onChange={(e) => setRow(i, { deadline: e.target.value })} className={input} aria-label={`${r.title}の期限`} />
-              <AssignPicker value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />
+              <GenAssign value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />
             </div>
           ))}
           {!rows.length && <div className="p-3 text-stone-400">このテンプレートには作業がありません</div>}
@@ -179,7 +194,8 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
     : nameOf(staff, item.staffKey);
   const done = item.state === 'done';
   const late = !done && item.deadline && item.deadline < today;
-  const canCheck = item.kind === 'task' && item.state !== 'pending';
+  // GM・オーナーだけ：受け取り待ち・募集中も含めて強制的に完了にできる（完了済みは未完了に戻せる）
+  const canCheck = !!onToggleDone && (item.kind === 'task' || !done);
 
   return (
     <div className={`border-t border-stone-100 ${open ? 'bg-stone-50' : ''}`}>
@@ -204,7 +220,10 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
           )}
           <div className="flex gap-1.5 flex-wrap">
             {canCheck && (
-              <button type="button" className={btn} onClick={() => { onToggleDone(item); setOpen(false); }}>{done ? '未完了に戻す' : '完了にする'}</button>
+              <button type="button" className={btn}
+                onClick={() => { if (!done && item.state !== 'doing' && item.state !== 'review' && !window.confirm(`「${item.title}」はまだ${item.state === 'open' ? '担当者が決まっていません' : '受け取られていません'}。完了にしますか？`)) return; onToggleDone(item); setOpen(false); }}>
+                {done ? '未完了に戻す' : '完了にする'}
+              </button>
             )}
             <button type="button" onClick={() => window.confirm(`「${item.title}」を削除しますか？`) && onDelete(item)}
               className="px-2.5 py-1 rounded-md text-[#A32D2D] text-xs ml-auto hover:bg-[#FCEBEB]">削除</button>
@@ -322,7 +341,7 @@ function RecentProject({ project, items, finishedOn, ...rest }) {
 }
 
 // ---------------- テンプレート ----------------
-const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'auto', staff_keys: [], ...(store ? { store } : {}) });
+const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'auto', staff_keys: [], notify_keys: [], ...(store ? { store } : {}) });
 
 function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(template?.name || '');
@@ -336,8 +355,8 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
     return -1;
   };
   const move = (i, d) => { const j = neighbor(i, d); if (j < 0) return; setSteps((ss) => { const n = [...ss]; [n[i], n[j]] = [n[j], n[i]]; return n; }); };
-  const toggleStaff = (i, k) => setSteps((ss) => ss.map((s, j) => (j !== i ? s : {
-    ...s, staff_keys: s.staff_keys.includes(k) ? s.staff_keys.filter((x) => x !== k) : [...s.staff_keys, k],
+  const toggleStaff = (i, k, field = 'staff_keys') => setSteps((ss) => ss.map((s, j) => (j !== i ? s : {
+    ...s, [field]: (s[field] || []).includes(k) ? s[field].filter((x) => x !== k) : [...(s[field] || []), k],
   })));
   const save = () => {
     const n = name.trim();
@@ -372,6 +391,18 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
           const on = s.staff_keys.includes(p.key);
           return (
             <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key)}
+              className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
+              {p.name}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <span className="text-[11px] text-stone-500 w-full">完了したら通知する人</span>
+        {people.map((p) => {
+          const on = (s.notify_keys || []).includes(p.key);
+          return (
+            <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key, 'notify_keys')}
               className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
               {p.name}
             </button>
@@ -459,6 +490,7 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
               {workModeLabel(s.mode)}
               {s.staff_keys?.length ? `：${s.staff_keys.map((k) => nameOf(staff, k)).join('・')}` : ''}
             </span>
+            {s.notify_keys?.length > 0 && <span className="text-stone-500">完了通知：{s.notify_keys.map((k) => nameOf(staff, k)).join('・')}</span>}
           </div>
         ))}
       </div>
@@ -470,8 +502,10 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
 export default function WorkBoardView({
   tab, onTab, staff, roles, tasks, poolTasks, workTemplates, workProjects, workBoardReady,
   onGenerate, onSaveTemplate, onDeleteTemplate,
-  onToggleDone, onReassign, onAddItem, onDeleteItem, onSaveProject, onDeleteProject,
+  onToggleDone, onReassign, onAddItem, onDeleteItem, onSaveProject, onDeleteProject, canForceDone = false,
 }) {
+  // 作業ボード上で完了・未完了を切り替えられるのは GM・オーナーだけ
+  const toggleDone = canForceDone ? onToggleDone : null;
   const [generating, setGenerating] = useState(null);
   const [editingTemplate, setEditingTemplate] = useState(null);
 
@@ -542,7 +576,7 @@ export default function WorkBoardView({
           </div>
           {list.map(({ project, items }) => (
             <ProjectCard key={project.id} project={project} items={items} staff={staff}
-              onToggleDone={onToggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
+              onToggleDone={toggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
               onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
           ))}
           {!list.length && (
@@ -556,7 +590,7 @@ export default function WorkBoardView({
               <div className="text-[11px] font-semibold text-stone-500 mt-5 mb-1.5 px-1">最近完了した作業（3週間）</div>
               {recent.map(({ project, items, finishedOn }) => (
                 <RecentProject key={project.id} project={project} items={items} finishedOn={finishedOn} staff={staff}
-                  onToggleDone={onToggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
+                  onToggleDone={toggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
                   onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
               ))}
             </>

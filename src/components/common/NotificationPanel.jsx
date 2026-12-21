@@ -41,6 +41,7 @@ const TYPE_ICON = {
   training_started: '🎓',
   eval_published: '📋',
   work_assigned: '🧩',
+  work_done: '✅',
 };
 
 const SWIPE_OPEN = -56;
