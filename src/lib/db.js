@@ -7,7 +7,7 @@ function stripMeta(obj) {
 }
 
 export async function fetchAll() {
-  const [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals] = await Promise.all([
+  const [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links] = await Promise.all([
     supabase.from('staff').select('*').order('sort_order'),
     supabase.from('roles').select('*'),
     supabase.from('tasks').select('*'),
@@ -26,6 +26,8 @@ export async function fetchAll() {
     supabase.from('training_progress').select('*'),
     supabase.from('manual_categories').select('*').order('sort_order'),
     supabase.from('manuals').select('*').order('sort_order'),
+    supabase.from('link_categories').select('*').order('sort_order'),
+    supabase.from('links').select('*').order('sort_order'),
   ]);
 
   for (const res of [staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, recurringTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals]) {
@@ -70,6 +72,9 @@ export async function fetchAll() {
     trainingProgress: trainingProgress.data ?? [],
     manualCategories: manualCategories.data ?? [],
     manuals: manuals.data ?? [],
+    // リンク一覧のテーブルが未作成でもアプリ全体は動くようにする
+    linkCategories: linkCategories.error ? [] : (linkCategories.data ?? []),
+    links: links.error ? [] : (links.data ?? []),
   };
 }
 
@@ -189,6 +194,14 @@ export async function uploadMeetingPdf(storeKey, ym, file) {
 
 export async function uploadManualPdf(categoryId, file) {
   const path = `${categoryId}/${Date.now()}${safeExt(file.name)}`;
+  const { error } = await supabase.storage.from('manuals').upload(path, file);
+  if (error) throw new Error(error.message);
+  const { data } = supabase.storage.from('manuals').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function uploadLinkPdf(categoryId, file) {
+  const path = `links/${categoryId}/${Date.now()}${safeExt(file.name)}`;
   const { error } = await supabase.storage.from('manuals').upload(path, file);
   if (error) throw new Error(error.message);
   const { data } = supabase.storage.from('manuals').getPublicUrl(path);

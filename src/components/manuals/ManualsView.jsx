@@ -2,7 +2,11 @@ import { useRef, useState } from 'react';
 import { findRole } from '../../lib/permissions';
 import { useSession } from '../../context/SessionContext';
 
-function AddManualForm({ onAddLink, onUploadPdf, onCancel }) {
+// マニュアル一覧とリンク一覧で同じ画面を使い、表示する言葉だけ差し替える
+export const MANUAL_LABELS = { icon: '📚', title: 'マニュアル一覧', item: 'マニュアル' };
+export const LINK_LABELS = { icon: '🔗', title: 'リンク一覧', item: 'リンク' };
+
+function AddManualForm({ labels, onAddLink, onUploadPdf, onCancel }) {
   const [mode, setMode] = useState('link');
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -36,7 +40,7 @@ function AddManualForm({ onAddLink, onUploadPdf, onCancel }) {
         type="text"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="マニュアル名"
+        placeholder={`${labels.item}名`}
         className="px-[7px] py-1 rounded-md border border-stone-300 text-xs"
       />
       {mode === 'link' ? (
@@ -68,7 +72,7 @@ function AddManualForm({ onAddLink, onUploadPdf, onCancel }) {
   );
 }
 
-function CategoryCard({ category, items, canEdit, onRename, onDelete, onAddLink, onUploadPdf, onDeleteManual }) {
+function CategoryCard({ labels, category, items, canEdit, onRename, onDelete, onAddLink, onUploadPdf, onDeleteManual }) {
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(category.name);
   const [addingManual, setAddingManual] = useState(false);
@@ -79,7 +83,7 @@ function CategoryCard({ category, items, canEdit, onRename, onDelete, onAddLink,
   };
 
   const deleteCategory = () => {
-    if (window.confirm(`「${category.name}」を削除しますか？中のマニュアルもすべて削除されます。`)) onDelete();
+    if (window.confirm(`「${category.name}」を削除しますか？中の${labels.item}もすべて削除されます。`)) onDelete();
   };
 
   const deleteManual = (m) => {
@@ -108,7 +112,7 @@ function CategoryCard({ category, items, canEdit, onRename, onDelete, onAddLink,
             <span className="text-[13px] font-semibold">{category.name}</span>
             {canEdit && (
               <div className="flex gap-2.5 flex-shrink-0 items-center">
-                <button type="button" onClick={() => setAddingManual((v) => !v)} className="text-stone-400 hover:text-stone-900 text-base leading-none" aria-label="マニュアルを追加">＋</button>
+                <button type="button" onClick={() => setAddingManual((v) => !v)} className="text-stone-400 hover:text-stone-900 text-base leading-none" aria-label={`${labels.item}を追加`}>＋</button>
                 <button type="button" onClick={() => setRenaming(true)} className="text-stone-400 hover:text-stone-900 text-xs">✎</button>
               </div>
             )}
@@ -116,7 +120,7 @@ function CategoryCard({ category, items, canEdit, onRename, onDelete, onAddLink,
         )}
       </div>
 
-      {items.length === 0 && !canEdit && <span className="text-[11px] text-stone-400">マニュアルがありません</span>}
+      {items.length === 0 && !canEdit && <span className="text-[11px] text-stone-400">{labels.item}がありません</span>}
       {items.map((m) => (
         <div key={m.id} className="flex items-center gap-[7px] text-xs mb-1">
           <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-[6px] text-stone-700 hover:text-stone-900 flex-1 min-w-0">
@@ -130,13 +134,13 @@ function CategoryCard({ category, items, canEdit, onRename, onDelete, onAddLink,
       ))}
 
       {canEdit && addingManual && (
-        <AddManualForm onAddLink={onAddLink} onUploadPdf={onUploadPdf} onCancel={() => setAddingManual(false)} />
+        <AddManualForm labels={labels} onAddLink={onAddLink} onUploadPdf={onUploadPdf} onCancel={() => setAddingManual(false)} />
       )}
     </div>
   );
 }
 
-export default function ManualsView({ staff, roles, manualCategories, manuals, onAddCategory, onRenameCategory, onDeleteCategory, onAddLink, onUploadPdf, onDeleteManual }) {
+export default function ManualsView({ labels = MANUAL_LABELS, staff, roles, manualCategories, manuals, onAddCategory, onRenameCategory, onDeleteCategory, onAddLink, onUploadPdf, onDeleteManual }) {
   const { loggedInUserKey } = useSession();
   const [addingCategory, setAddingCategory] = useState(false);
   const [categoryName, setCategoryName] = useState('');
@@ -156,15 +160,16 @@ export default function ManualsView({ staff, roles, manualCategories, manuals, o
 
   return (
     <div>
-      <div className="text-[15px] font-semibold mb-3">📚 マニュアル一覧</div>
+      <div className="text-[15px] font-semibold mb-3">{labels.icon} {labels.title}</div>
 
       {sortedCategories.length === 0 && !canEdit && (
-        <p className="text-xs text-stone-400">マニュアルはまだありません</p>
+        <p className="text-xs text-stone-400">{labels.item}はまだありません</p>
       )}
 
       {sortedCategories.map((c) => (
         <CategoryCard
           key={c.id}
+          labels={labels}
           category={c}
           items={manuals.filter((m) => m.category_id === c.id).slice().sort((a, b) => a.sort_order - b.sort_order)}
           canEdit={canEdit}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchAll, upsertItem, deleteItem, renameWithTimestamp, fetchNotifications, markNotificationsRead, deleteNotification, clearNotifications, uploadMeetingPdf, uploadManualPdf } from './lib/db';
+import { fetchAll, upsertItem, deleteItem, renameWithTimestamp, fetchNotifications, markNotificationsRead, deleteNotification, clearNotifications, uploadMeetingPdf, uploadManualPdf, uploadLinkPdf } from './lib/db';
 import { subscribeToPush, sendPush } from './lib/push';
 import { resetStaffPassword, createStaffWithAuth } from './lib/adminAuth';
 import { today, pastMonthKeys, monthKey, monthLabel, isoDate } from './utils';
@@ -21,14 +21,14 @@ import Toast, { showToast } from './components/common/Toast';
 import HomeView from './components/home/HomeView';
 import OverviewView from './components/overview/OverviewView';
 import StoreTodosView from './components/storetodos/StoreTodosView';
-import ManualsView from './components/manuals/ManualsView';
+import ManualsView, { LINK_LABELS } from './components/manuals/ManualsView';
 import SettingsView from './components/settings/SettingsView';
 import PersonalView from './components/personal/PersonalView';
 import OwnerView from './components/owner/OwnerView';
 import OwnerReviewQueue from './components/owner/OwnerReviewQueue';
 import PrintRecord from './components/personal/PrintRecord';
 
-const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', settings: '設定', owner: 'オーナーページ' };
+const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', settings: '設定', owner: 'オーナーページ' };
 const MONTHLY_EVAL_START_YM = '2026-07';
 
 export default function App() {
@@ -91,7 +91,7 @@ function AppShell({ data, setData }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [dismissedOfferIds, setDismissedOfferIds] = useState([]);
 
-  const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals } = data;
+  const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links } = data;
   const loggedInStaff = staff.find((s) => s.key === loggedInUserKey);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const viewerIsOwner = loggedInUserKey && isOwnerRole(staff, roles, loggedInUserKey);
@@ -223,6 +223,8 @@ function AppShell({ data, setData }) {
   const upsertTrainingProgress = upsertInto('trainingProgress', 'training_progress', 'id');
   const upsertManualCategory = upsertInto('manualCategories', 'manual_categories', 'id');
   const upsertManual = upsertInto('manuals', 'manuals', 'id');
+  const upsertLinkCategory = upsertInto('linkCategories', 'link_categories', 'id');
+  const upsertLink = upsertInto('links', 'links', 'id');
 
   const removeTask = removeFrom('tasks', 'tasks', 'id');
   const removePool = removeFrom('poolTasks', 'pool_tasks', 'id');
@@ -236,6 +238,8 @@ function AppShell({ data, setData }) {
   const removeMilestoneRow = removeFrom('goalMilestones', 'goal_milestones', 'id');
   const removeManualCategoryRow = removeFrom('manualCategories', 'manual_categories', 'id');
   const removeManualRow = removeFrom('manuals', 'manuals', 'id');
+  const removeLinkCategoryRow = removeFrom('linkCategories', 'link_categories', 'id');
+  const removeLinkRow = removeFrom('links', 'links', 'id');
 
   // --- 繰り返しタスクの自動生成（常に本日から1ヶ月先まで生成しておく） ---
   const generateOccurrencesFor = useCallback((rt, currentTasks) => {
@@ -462,6 +466,36 @@ function AppShell({ data, setData }) {
     }).then(() => showToast('マニュアルをアップロードしました')).catch(() => showToast('アップロードに失敗しました'));
   };
   const onDeleteManual = (id) => removeManualRow(id);
+
+  // --- リンク一覧（マニュアル一覧と同じ仕様） ---
+  const onAddLinkCategory = (name) => {
+    const order = linkCategories.length;
+    upsertLinkCategory({ name, sort_order: order });
+  };
+  const onRenameLinkCategory = (id, name) => {
+    const c = linkCategories.find((x) => x.id === id);
+    if (!c || name === c.name) return;
+    renameWithTimestamp('link_categories', id, { name }).then((saved) => {
+      setData((d) => ({ ...d, linkCategories: d.linkCategories.map((x) => (x.id === id ? saved : x)) }));
+    });
+  };
+  const onDeleteLinkCategory = (id) => {
+    removeLinkCategoryRow(id).then(() => {
+      setData((d) => ({ ...d, links: d.links.filter((m) => m.category_id !== id) }));
+      showToast();
+    });
+  };
+  const onAddLinkItem = (categoryId, title, url) => {
+    const order = links.filter((m) => m.category_id === categoryId).length;
+    upsertLink({ category_id: categoryId, title, type: 'link', url, sort_order: order }).then(() => showToast('リンクを追加しました'));
+  };
+  const onUploadLinkPdf = (categoryId, title, file) => {
+    uploadLinkPdf(categoryId, file).then((url) => {
+      const order = links.filter((m) => m.category_id === categoryId).length;
+      return upsertLink({ category_id: categoryId, title, type: 'pdf', url, sort_order: order });
+    }).then(() => showToast('PDFをアップロードしました')).catch(() => showToast('アップロードに失敗しました'));
+  };
+  const onDeleteLink = (id) => removeLinkRow(id);
 
   // --- 設定 ---
   const onReorderStaff = (newOrderArr) => {
@@ -860,6 +894,14 @@ function AppShell({ data, setData }) {
               staff={staff} roles={roles} manualCategories={manualCategories} manuals={manuals}
               onAddCategory={onAddManualCategory} onRenameCategory={onRenameManualCategory} onDeleteCategory={onDeleteManualCategory}
               onAddLink={onAddManualLink} onUploadPdf={onUploadManualPdf} onDeleteManual={onDeleteManual}
+            />
+          )}
+          {view === 'links' && (
+            <ManualsView
+              labels={LINK_LABELS}
+              staff={staff} roles={roles} manualCategories={linkCategories} manuals={links}
+              onAddCategory={onAddLinkCategory} onRenameCategory={onRenameLinkCategory} onDeleteCategory={onDeleteLinkCategory}
+              onAddLink={onAddLinkItem} onUploadPdf={onUploadLinkPdf} onDeleteManual={onDeleteLink}
             />
           )}
           {view === 'settings' && loggedInUserKey && (
