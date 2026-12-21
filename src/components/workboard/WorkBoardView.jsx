@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { today } from '../../utils';
 import { STORE_INFO, STORE_KEYS } from '../../constants';
 import { addDays } from '../../lib/recurrence';
-import TaskLinks from '../common/TaskLinks';
 import {
   WORK_MODES, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
   hasStoreSteps, commonSteps, finishedDate,
@@ -188,6 +187,14 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   );
 }
 
+// メモの文章のうち、URLの部分だけをそのままリンクにする
+function LinkedText({ text }) {
+  const parts = String(text).split(/(https?:\/\/[^\s　]+)/g);
+  return parts.map((part, i) => (/^https?:\/\//.test(part)
+    ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-[#185FA5] underline break-all">{part}</a>
+    : <span key={i}>{part}</span>));
+}
+
 // ---------------- 案件カード ----------------
 function shortDate(d) {
   if (!d) return '';
@@ -322,8 +329,7 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
       </div>
       {project.note && (
         <div className="px-3 py-1.5 bg-stone-50 border-t border-stone-100 text-[12px] text-stone-600 whitespace-pre-line break-words">
-          {project.note}
-          <TaskLinks comment={project.note} className="mt-1" />
+          <LinkedText text={project.note} />
         </div>
       )}
       {menu === 'edit' && <div className="px-3 pb-2"><ProjectEditForm project={project} onSave={onSaveProject} onDelete={onDeleteProject} onCancel={() => setMenu(null)} /></div>}
