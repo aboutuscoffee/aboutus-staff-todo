@@ -386,7 +386,7 @@ function AppShell({ data, setData }) {
       notify(staffKey, 'task_done', `「${t.text}」を完了しました`);
       const staffName = staff.find((s) => s.key === staffKey)?.name || '';
       const sent = new Set([staffKey]);
-      if (t.offered_by) {
+      if (t.offered_by && t.offered_by !== staffKey) {
         notify(t.offered_by, 'task_offer_done', `${staffName}さんが依頼タスク「${t.text}」を完了しました`);
         sent.add(t.offered_by);
         if (t.handed_off_by && t.handed_off_by !== t.offered_by) {
@@ -544,15 +544,14 @@ function AppShell({ data, setData }) {
       return;
     }
     // 担当者が決まった作業は、通常の依頼タスクと同じく「受け取り承認あり」で依頼する（通知・プッシュ通知つき）。
-    // 自分に割り当てた作業だけは、承認なしで自分のタスクにする
-    const toSelf = assign.key === loggedInUserKey;
+    // 生成した人自身が担当の作業も、同じく受け取り待ちの依頼として届く
     await upsertTask({
       staff_key: assign.key, text, duty: 'その他', priority: 'mid', status: '', done: false, done_date: null,
       deadline: due, workdate: today, minutes: null, restricted: false,
-      from_pool: !toSelf, pending_approval: !toSelf,
-      offered_by: toSelf ? null : loggedInUserKey, ...link,
+      from_pool: true, pending_approval: true,
+      offered_by: loggedInUserKey, ...link,
     });
-    if (!toSelf) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
+    notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
   };
 
   const onGenerateWork = async ({ template, name, baseDate, rows }) => {
@@ -611,9 +610,8 @@ function AppShell({ data, setData }) {
         // 担当者を変えたら、新しい担当者に通常の依頼として出し直す（受け取り承認あり）
         const t = item.row;
         if (t.staff_key === assign.key) return;
-        const toSelf = assign.key === loggedInUserKey;
-        await upsertTask({ ...t, staff_key: assign.key, pending_approval: !toSelf, from_pool: !toSelf || !!t.from_pool, offered_by: toSelf ? t.offered_by : loggedInUserKey });
-        if (!toSelf) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${t.text}」の依頼が届きました`, loggedInUserKey);
+        await upsertTask({ ...t, staff_key: assign.key, pending_approval: true, from_pool: true, offered_by: loggedInUserKey });
+        notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${t.text}」の依頼が届きました`, loggedInUserKey);
         if (t.staff_key !== assign.key && t.staff_key !== loggedInUserKey) notify(t.staff_key, 'work_assigned', `「${t.text}」の担当が${staff.find((s) => s.key === assign.key)?.name || ''}さんに変わりました`);
       } else if (item.kind === 'pool' && assign.type === 'open') {
         await upsertPool({ ...item.row, target_keys: assign.targets?.length ? assign.targets : null });
