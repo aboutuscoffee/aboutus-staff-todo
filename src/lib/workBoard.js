@@ -66,10 +66,12 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
   }
 
   return expanded.map(({ st, si, store }, i) => {
-    const chosen = (st.staff_keys || []).filter((k) => activeKeys.includes(k));
+    // 重複作業で店舗ごとに担当者を決めてあれば、その店舗の分だけを使う（両店舗所属の人も片方だけにできる）
+    const perStore = !!(store && st.dup && st.store_staff);
+    const chosen = (perStore ? (st.store_staff[store] || []) : (st.staff_keys || [])).filter((k) => activeKeys.includes(k));
     // 店舗の作業は、その店舗に所属する人を優先する
     const inStore = (keys) => (store ? keys.filter((k) => storeOf(k).includes(store)) : keys);
-    const chosenHere = inStore(chosen).length ? inStore(chosen) : chosen;
+    const chosenHere = perStore ? chosen : (inStore(chosen).length ? inStore(chosen) : chosen);
     const deadline = baseDate ? addDays(baseDate, -(Number(st.offset) || 0)) : todayStr;
     let assign;
     if (st.mode === 'fixed' || st.mode === 'request') {

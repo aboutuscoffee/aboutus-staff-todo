@@ -379,6 +379,23 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   // 店舗ごとに作られる作業（重複作業・店舗別の作業）は、担当者を所属店舗ごとに分けて選ぶ。
   // 生成時は、店舗ごとにその店舗に所属する人の中から振り分ける
   const storeScoped = (s) => !!s.store || (storeWork && !!s.dup);
+  const isDupStep = (s) => storeWork && !!s.dup && !s.store;
+  const inStoreOrNone = (p, k) => !(p.stores || []).length || (p.stores || []).includes(k);
+  // 重複作業の担当者は店舗ごとに別々に持つ（両方の店舗に所属する人も、片方の店舗だけ選べる）。
+  // 以前の形（店舗の区別なしの staff_keys）しかないときは、所属店舗で分けて読み込む
+  const storeStaffOf = (s, k) => s.store_staff?.[k] ?? (s.staff_keys || []).filter((key) => {
+    const p = people.find((x) => x.key === key);
+    return p && inStoreOrNone(p, k);
+  });
+  const toggleStoreStaff = (i, k, key) => setSteps((ss) => ss.map((s, j) => {
+    if (j !== i) return s;
+    const base = Object.fromEntries(STORE_KEYS.map((x) => [x, storeStaffOf(s, x)]));
+    const cur = base[k];
+    const store_staff = { ...base, [k]: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] };
+    // 店舗を選ばずに生成したとき（重複せず1つだけ作るとき）用に、全店舗分をまとめたものも持っておく
+    const staff_keys = [...new Set(STORE_KEYS.flatMap((x) => store_staff[x]))];
+    return { ...s, store_staff, staff_keys };
+  }));
   const staffGroups = (s) => {
     const keys = s.store ? [s.store] : STORE_KEYS;
     const groups = keys.map((k) => [STORE_INFO[k].label, people.filter((p) => (p.stores || []).includes(k))]);
@@ -410,13 +427,22 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
       </div>
       <div className="flex flex-wrap gap-1">
         <span className="text-[11px] text-stone-500 w-full">
-          {storeScoped(s)
+          {isDupStep(s)
+            ? (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（店舗ごとに、最初に選んだ人）'
+              : s.mode === 'open' ? '依頼する人（店舗ごとに、選んだ中で早い者勝ち）'
+                : '候補（店舗ごとに、選んだ中で手の空いている人）')
+            : storeScoped(s)
             ? (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で最初に選んだ人）'
               : s.mode === 'open' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で早い者勝ち）'
                 : '候補（店舗ごとに、その店舗に所属する人の中で手の空いている人）')
             : (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : s.mode === 'open' ? '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）' : '候補')}
         </span>
-        {storeScoped(s) ? staffGroups(s).map(([label, list]) => (
+        {isDupStep(s) ? STORE_KEYS.map((k) => (
+          <div key={k} className="flex flex-wrap items-center gap-1 w-full">
+            <span className="text-[10px] text-stone-400 w-[4.5em] flex-shrink-0">{STORE_INFO[k].label}</span>
+            {people.filter((p) => inStoreOrNone(p, k)).map((p) => chip(storeStaffOf(s, k).includes(p.key), () => toggleStoreStaff(i, k, p.key), p))}
+          </div>
+        )) : storeScoped(s) ? staffGroups(s).map(([label, list]) => (
           <div key={label} className="flex flex-wrap items-center gap-1 w-full">
             <span className="text-[10px] text-stone-400 w-[4.5em] flex-shrink-0">{label}</span>
             {list.map((p) => chip(s.staff_keys.includes(p.key), () => toggleStaff(i, p.key), p))}
@@ -514,7 +540,9 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
             <span className="text-stone-500">{Number(s.offset) > 0 ? `${s.offset}日前` : Number(s.offset) < 0 ? `${-s.offset}日後` : '当日'}</span>
             <span className="text-stone-500">
               {workModeLabel(s.mode)}
-              {s.staff_keys?.length ? `：${s.staff_keys.map((k) => nameOf(staff, k)).join('・')}` : ''}
+              {hasStoreSteps(template) && s.dup && !s.store && s.store_staff
+                ? `：${STORE_KEYS.filter((k) => s.store_staff[k]?.length).map((k) => `${STORE_INFO[k].label} ${s.store_staff[k].map((x) => nameOf(staff, x)).join('・')}`).join(' / ')}`
+                : s.staff_keys?.length ? `：${s.staff_keys.map((k) => nameOf(staff, k)).join('・')}` : ''}
             </span>
             {s.notify_keys?.length > 0 && <span className="text-stone-500">完了通知：{s.notify_keys.map((k) => nameOf(staff, k)).join('・')}</span>}
           </div>
