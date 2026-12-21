@@ -14,7 +14,7 @@ export default function TaskOfferModal({ offers, staff, canHandOff, onApprove, o
             offererName={staff.find((s) => s.key === t.offered_by)?.name || ''}
             canHandOff={canHandOff}
             otherStaff={staff.filter((s) => s.is_active && s.key !== t.staff_key)}
-            onApprove={() => onApprove(t.id)}
+            onApprove={(deadline) => onApprove(t.id, deadline)}
             onHandOff={(newKey) => onHandOff(t.id, newKey)}
           />
         ))}

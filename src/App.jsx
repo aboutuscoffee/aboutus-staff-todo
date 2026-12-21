@@ -336,12 +336,17 @@ function AppShell({ data, setData }) {
       recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`));
     });
   };
-  const onApproveTaskOffer = (taskId) => {
+  // deadline：作業ボードから届いた依頼は、受け取る人が期限を決めて受け取れる
+  const onApproveTaskOffer = (taskId, deadline) => {
     const t = tasks.find((x) => x.id === taskId);
     if (!t) return;
-    upsertTask({ ...t, pending_approval: false }).then(() => {
+    const newDeadline = deadline && deadline !== t.deadline ? deadline : null;
+    upsertTask({ ...t, pending_approval: false, ...(newDeadline ? { deadline: newDeadline } : {}) }).then(() => {
       showToast();
-      if (t.offered_by) notify(t.offered_by, 'pool_claimed', `${loggedInStaff?.name}さんが「${t.text}」の依頼を受け取りました`);
+      if (t.offered_by && t.offered_by !== loggedInUserKey) {
+        const [, m, d] = (newDeadline || '').split('-').map(Number);
+        notify(t.offered_by, 'pool_claimed', `${loggedInStaff?.name}さんが「${t.text}」の依頼を受け取りました${newDeadline ? `（期限を${m}/${d}に変更）` : ''}`);
+      }
     });
   };
   const onHandOffTaskOffer = (taskId, newStaffKey) => {
@@ -1170,7 +1175,7 @@ function AppShell({ data, setData }) {
         offers={offersToPopup}
         staff={staff}
         canHandOff={isAdminRole(staff, roles, loggedInUserKey)}
-        onApprove={(id) => { onApproveTaskOffer(id); setDismissedOfferIds((ids) => [...ids, id]); }}
+        onApprove={(id, deadline) => { onApproveTaskOffer(id, deadline); setDismissedOfferIds((ids) => [...ids, id]); }}
         onHandOff={(id, newKey) => { onHandOffTaskOffer(id, newKey); setDismissedOfferIds((ids) => [...ids, id]); }}
         onClose={() => setDismissedOfferIds((ids) => [...ids, ...offersToPopup.map((t) => t.id)])}
       />

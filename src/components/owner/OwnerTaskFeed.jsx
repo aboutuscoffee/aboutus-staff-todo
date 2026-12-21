@@ -46,7 +46,7 @@ export default function OwnerTaskFeed({
               offererName={staff.find((s) => s.key === t.offered_by)?.name || ''}
               canHandOff
               otherStaff={otherStaff}
-              onApprove={() => onApproveTaskOffer(t.id)}
+              onApprove={(deadline) => onApproveTaskOffer(t.id, deadline)}
               onHandOff={(newKey) => onHandOffTaskOffer(t.id, newKey)}
             />
           ))}
