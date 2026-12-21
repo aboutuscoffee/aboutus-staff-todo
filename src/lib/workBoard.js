@@ -8,7 +8,7 @@ import { STORE_INFO, STORE_KEYS } from '../constants';
 export const WORK_MODES = [
   { v: 'auto', l: '自動で依頼（手の空いている人）' },
   { v: 'fixed', l: '担当者を決めて依頼' },
-  { v: 'open', l: '募集する' },
+  { v: 'open', l: '複数人に依頼（早い者勝ち）' },
 ];
 // 以前の「指名して依頼」は「担当者を決めて依頼」と同じ扱い
 export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === (v === 'request' ? 'fixed' : v))?.l || '';

@@ -46,7 +46,7 @@ function Modal({ title, onClose, children, footer }) {
   );
 }
 
-// 担当の選び方：〇〇に依頼（受け取り承認あり）／募集する（候補を絞れる）
+// 担当の選び方：1人に依頼（受け取り承認あり）／複数人に依頼（選んだ中で早い者勝ち。選ばなければ全員の募集）
 function AssignPicker({ value, onChange, staff }) {
   const people = selectableStaff(staff);
   const sel = value.type === 'open' ? 'open' : `r:${value.key}`;
@@ -60,15 +60,16 @@ function AssignPicker({ value, onChange, staff }) {
   };
   return (
     <div className="flex flex-col gap-1.5">
-      <select value={sel} onChange={(e) => change(e.target.value)} className={input}>
-        <optgroup label="依頼する（受け取り承認あり）">
+      <select value={sel} onChange={(e) => change(e.target.value)} className={`${input} ${sel === 'r:' ? 'text-stone-400' : ''}`} aria-label="担当者">
+        <option value="r:" disabled>担当者を選択</option>
+        <optgroup label="1人に依頼（受け取り承認あり）">
           {people.map((s) => <option key={`r${s.key}`} value={`r:${s.key}`}>{s.name}</option>)}
         </optgroup>
-        <option value="open">担当者を募集する</option>
+        <option value="open">複数人に依頼（早い者勝ち）</option>
       </select>
       {value.type === 'open' && (
         <div className="flex flex-wrap gap-1">
-          <span className="text-[11px] text-stone-500 w-full">候補（選ばなければ全員）</span>
+          <span className="text-[11px] text-stone-500 w-full">依頼する人（選んだ中で早い者勝ち。選ばなければ全員）</span>
           {people.map((s) => {
             const on = (value.targets || []).includes(s.key);
             return (
@@ -89,24 +90,13 @@ function GenAssign({ value, onChange, staff }) {
   const [editing, setEditing] = useState(false);
   if (editing) return <AssignPicker value={value} onChange={onChange} staff={staff} />;
   const label = value.type === 'open'
-    ? `募集（${value.targets?.length ? value.targets.map((k) => nameOf(staff, k)).join('・') : '全員'}）`
+    ? `複数人に依頼（${value.targets?.length ? value.targets.map((k) => nameOf(staff, k)).join('・') : '全員'}）`
     : `${nameOf(staff, value.key)}に依頼`;
   return (
     <div className="flex items-center gap-2 pt-1 text-[12px]">
       <span className="text-stone-700 truncate">{label}</span>
       <button type="button" onClick={() => setEditing(true)} className="text-[11px] text-stone-400 hover:text-stone-900 ml-auto flex-shrink-0">変更</button>
     </div>
-  );
-}
-
-// 担当者を決めて依頼する作業：名前のドロップダウンで選ぶ
-function PersonSelect({ value, onChange, staff }) {
-  const people = selectableStaff(staff);
-  return (
-    <select value={value || ''} onChange={(e) => onChange(e.target.value)} className={`${input} ${value ? '' : 'text-stone-400'}`} aria-label="担当者">
-      <option value="" disabled>担当者を選択</option>
-      {people.map((s) => <option key={s.key} value={s.key} className="text-stone-900">{s.name}</option>)}
-    </select>
   );
 }
 
@@ -180,7 +170,7 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
               <div className="text-[13px] pt-1">{r.title}</div>
               <input type="date" value={r.deadline || ''} onChange={(e) => setRow(i, { deadline: e.target.value })} className={input} aria-label={`${r.title}の期限`} />
               {r.fixed
-                ? <PersonSelect value={r.assign.key} onChange={(k) => setRow(i, { assign: { type: 'request', key: k, targets: [] } })} staff={staff} />
+                ? <AssignPicker value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />
                 : <GenAssign value={r.assign} onChange={(a) => setRow(i, { assign: a })} staff={staff} />}
             </div>
           ))}
@@ -403,7 +393,7 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         </select>
       </div>
       <div className="flex flex-wrap gap-1">
-        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : '候補'}</span>
+        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : s.mode === 'open' ? '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）' : '候補'}</span>
         {people.map((p) => {
           const on = s.staff_keys.includes(p.key);
           return (
