@@ -4,13 +4,14 @@ import { STORE_INFO, STORE_KEYS } from '../constants';
 
 // 作業ボード（不定期作業のテンプレートと案件）の共通処理
 
+// 担当者が決まる作業（自動・固定）は、すべて通常の依頼タスク（受け取り承認あり）として届く
 export const WORK_MODES = [
-  { v: 'auto', l: '自動（手の空いている人）' },
-  { v: 'fixed', l: '担当者を固定' },
-  { v: 'request', l: '指名して依頼' },
+  { v: 'auto', l: '自動で依頼（手の空いている人）' },
+  { v: 'fixed', l: '担当者を決めて依頼' },
   { v: 'open', l: '募集する' },
 ];
-export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === v)?.l || '';
+// 以前の「指名して依頼」は「担当者を決めて依頼」と同じ扱い
+export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === (v === 'request' ? 'fixed' : v))?.l || '';
 
 // 店舗別作業：テンプレートで「店舗別作業」をオンにすると、次の2つを設定できる
 //   重複作業     : 共通の作業のうち dup: true のもの。生成時に選んだ店舗ごとに「作業名（店舗名）」で作る
@@ -39,7 +40,7 @@ export function openLoad(tasks, staffKey) {
 
 // テンプレートと基準日、選んだ店舗から、作られる作業と担当の案を出す。
 // 店舗ごとの作業は「作業名（伏見店）」として店舗の数だけ展開し、担当・候補はその店舗のスタッフから選ぶ。
-// assign: { type: 'assign' | 'request' | 'open', key, targets }
+// assign: { type: 'request' | 'open', key, targets }
 export function planWork(template, baseDate, staff, roles, tasks, todayStr, stores = []) {
   const pool = selectableStaff(staff);
   const activeKeys = pool.map((s) => s.key);
@@ -70,11 +71,9 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
     const chosenHere = inStore(chosen).length ? inStore(chosen) : chosen;
     const deadline = baseDate ? addDays(baseDate, -(Number(st.offset) || 0)) : todayStr;
     let assign;
-    if (st.mode === 'fixed' && chosenHere[0]) {
-      assign = { type: 'assign', key: chosenHere[0], targets: [] };
-      loads[chosenHere[0]] += 1;
-    } else if (st.mode === 'request' && chosenHere[0]) {
+    if ((st.mode === 'fixed' || st.mode === 'request') && chosenHere[0]) {
       assign = { type: 'request', key: chosenHere[0], targets: [] };
+      loads[chosenHere[0]] += 1;
     } else if (st.mode === 'open') {
       assign = { type: 'open', key: '', targets: chosen.length ? chosenHere : (store ? inStore(defaultAuto) : []) };
     } else {
@@ -82,7 +81,7 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
       const key = [...cands].sort((a, b) => loads[a] - loads[b] || cands.indexOf(a) - cands.indexOf(b))[0];
       if (key) {
         loads[key] += 1;
-        assign = { type: 'assign', key, targets: [] };
+        assign = { type: 'request', key, targets: [] };
       } else {
         assign = { type: 'open', key: '', targets: [] };
       }
@@ -135,5 +134,5 @@ export function projectProgress(items) {
 // 今の担当の状態を、担当の選択欄の値に変換する
 export function itemAssign(item) {
   if (item.kind === 'pool') return { type: 'open', key: '', targets: item.targets || [] };
-  return { type: item.state === 'pending' ? 'request' : 'assign', key: item.staffKey, targets: [] };
+  return { type: 'request', key: item.staffKey, targets: [] };
 }

@@ -46,13 +46,13 @@ function Modal({ title, onClose, children, footer }) {
   );
 }
 
-// 担当の選び方：担当者を決める／指名して依頼／募集する（候補を絞れる）
+// 担当の選び方：〇〇に依頼（受け取り承認あり）／募集する（候補を絞れる）
 function AssignPicker({ value, onChange, staff }) {
   const people = selectableStaff(staff);
-  const sel = value.type === 'open' ? 'open' : `${value.type === 'request' ? 'r' : 'a'}:${value.key}`;
+  const sel = value.type === 'open' ? 'open' : `r:${value.key}`;
   const change = (v) => {
     if (v === 'open') onChange({ type: 'open', key: '', targets: value.type === 'open' ? value.targets : [] });
-    else onChange({ type: v.startsWith('r:') ? 'request' : 'assign', key: v.slice(2), targets: [] });
+    else onChange({ type: 'request', key: v.slice(2), targets: [] });
   };
   const toggleTarget = (k) => {
     const t = value.targets || [];
@@ -61,10 +61,7 @@ function AssignPicker({ value, onChange, staff }) {
   return (
     <div className="flex flex-col gap-1.5">
       <select value={sel} onChange={(e) => change(e.target.value)} className={input}>
-        <optgroup label="担当者にする">
-          {people.map((s) => <option key={`a${s.key}`} value={`a:${s.key}`}>{s.name}</option>)}
-        </optgroup>
-        <optgroup label="指名して依頼（受け取り承認あり）">
+        <optgroup label="依頼する（受け取り承認あり）">
           {people.map((s) => <option key={`r${s.key}`} value={`r:${s.key}`}>{s.name}に依頼</option>)}
         </optgroup>
         <option value="open">担当者を募集する</option>
@@ -202,7 +199,7 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
           {!done && (
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start">
               <div className="flex-1"><AssignPicker value={draft} onChange={setDraft} staff={staff} /></div>
-              <button type="button" className={`${btn} self-start`} onClick={() => { onReassign(item, draft); setOpen(false); }}>担当を変更して通知</button>
+              <button type="button" className={`${btn} self-start`} onClick={() => { onReassign(item, draft); setOpen(false); }}>担当を変更して依頼</button>
             </div>
           )}
           <div className="flex gap-1.5 flex-wrap">
@@ -222,7 +219,7 @@ function AddItemForm({ staff, onAdd, onCancel }) {
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState(today);
   const people = selectableStaff(staff);
-  const [assign, setAssign] = useState({ type: 'open', key: '', targets: [] });
+  const [assign, setAssign] = useState({ type: 'open', key: '', targets: [] }); // 追加する作業は、最初は募集にしておく
   const submit = () => {
     if (!title.trim()) return;
     onAdd({ title: title.trim(), deadline, assign });
@@ -365,12 +362,12 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         <span className="text-[11px] text-stone-500">期限：基準日の</span>
         <input type="number" value={s.offset} onChange={(e) => setStep(i, { offset: e.target.value })} className={`${input} w-16`} aria-label="何日前" />
         <span className="text-[11px] text-stone-500">日前</span>
-        <select value={s.mode} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
+        <select value={s.mode === 'request' ? 'fixed' : s.mode} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
           {WORK_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
         </select>
       </div>
       <div className="flex flex-wrap gap-1">
-        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '担当者' : '候補'}</span>
+        <span className="text-[11px] text-stone-500 w-full">{s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : '候補'}</span>
         {people.map((p) => {
           const on = s.staff_keys.includes(p.key);
           return (
@@ -398,7 +395,7 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="例：豆のリリース" className={input} />
       </label>
       <p className="text-[11px] text-stone-500 leading-relaxed m-0">
-        「日前」は基準日の何日前が期限か（当日は0、後なら-1など）。「自動」は担当・候補の中で、いま担当している未完了タスクが一番少ない人に振り分けます（候補を選ばなければオーナー以外の全員）。「固定」「依頼」は最初に選んだ人です。
+        「日前」は基準日の何日前が期限か（当日は0、後なら-1など）。「自動で依頼」は候補の中で、いま担当している未完了タスクが一番少ない人に依頼します（候補を選ばなければオーナー以外の全員）。「担当者を決めて依頼」は最初に選んだ人に依頼します。依頼は通常の依頼タスクと同じく、相手が受け取ると担当になります。
       </p>
       <div className="text-[12px] font-semibold">作業</div>
       {common.map(({ s, i }) => stepCard(s, i))}
@@ -483,7 +480,10 @@ export default function WorkBoardView({
     return { project: p, items, prog: projectProgress(items) };
   }).sort((a, b) => String(a.project.base_date || '9').localeCompare(String(b.project.base_date || '9'))), [workProjects, tasks, poolTasks]);
 
-  const active = projects.filter((x) => !x.prog.finished);
+  // タスクが1件もない案件は、作ってから3週間までだけ表示する
+  // （完了から4か月たったタスクはアプリが自動で消すため、古い案件が空のまま戻ってこないようにする）
+  const createdRecently = (p) => !p.created_at || String(p.created_at).slice(0, 10) >= addDays(today, -21);
+  const active = projects.filter((x) => (x.items.length ? !x.prog.finished : createdRecently(x.project)));
   // すべて完了した案件は、最後の完了日から3週間「最近完了した作業」に残す
   const recentFrom = addDays(today, -21);
   const recent = projects

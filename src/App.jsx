@@ -518,7 +518,7 @@ function AppShell({ data, setData }) {
   const onDeleteLink = (id) => removeLinkRow(id);
 
   // --- 作業ボード（テンプレートから不定期作業をタスク化） ---
-  // assign.type: 'assign'（担当者にする）/ 'request'（指名して依頼・受け取り承認あり）/ 'open'（担当者を募集）
+  // assign.type: 'request'（依頼・受け取り承認あり）/ 'open'（担当者を募集）。古いデータの 'assign' も依頼として扱う
   const createWorkItem = async (project, { title, deadline, order, assign }) => {
     const text = workText(project.name, title);
     const link = { work_project_id: project.id, work_order: order };
@@ -530,16 +530,16 @@ function AppShell({ data, setData }) {
       recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`));
       return;
     }
-    const isRequest = assign.type === 'request';
+    // 担当者が決まった作業は、通常の依頼タスクと同じく「受け取り承認あり」で依頼する（通知・プッシュ通知つき）。
+    // 自分に割り当てた作業だけは、承認なしで自分のタスクにする
+    const toSelf = assign.key === loggedInUserKey;
     await upsertTask({
       staff_key: assign.key, text, duty: 'その他', priority: 'mid', status: '', done: false, done_date: null,
       deadline: due, workdate: today, minutes: null, restricted: false,
-      from_pool: isRequest, pending_approval: isRequest,
-      offered_by: assign.key === loggedInUserKey ? null : loggedInUserKey, ...link,
+      from_pool: !toSelf, pending_approval: !toSelf,
+      offered_by: toSelf ? null : loggedInUserKey, ...link,
     });
-    if (assign.key === loggedInUserKey) return;
-    if (isRequest) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
-    else notify(assign.key, 'work_assigned', `作業ボードから「${text}」の担当になりました`);
+    if (!toSelf) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
   };
 
   const onGenerateWork = async ({ template, name, baseDate, rows }) => {
@@ -566,14 +566,12 @@ function AppShell({ data, setData }) {
     if (!project) return;
     try {
       if (item.kind === 'task' && assign.type !== 'open') {
+        // 担当者を変えたら、新しい担当者に通常の依頼として出し直す（受け取り承認あり）
         const t = item.row;
-        const isRequest = assign.type === 'request';
-        if (t.staff_key === assign.key && !!t.pending_approval === isRequest) return;
-        await upsertTask({ ...t, staff_key: assign.key, pending_approval: isRequest, from_pool: isRequest || !!t.from_pool, offered_by: assign.key === loggedInUserKey ? t.offered_by : loggedInUserKey });
-        if (assign.key !== loggedInUserKey) {
-          if (isRequest) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${t.text}」の依頼が届きました`, loggedInUserKey);
-          else notify(assign.key, 'work_assigned', `作業ボードから「${t.text}」の担当になりました`);
-        }
+        if (t.staff_key === assign.key) return;
+        const toSelf = assign.key === loggedInUserKey;
+        await upsertTask({ ...t, staff_key: assign.key, pending_approval: !toSelf, from_pool: !toSelf || !!t.from_pool, offered_by: toSelf ? t.offered_by : loggedInUserKey });
+        if (!toSelf) notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${t.text}」の依頼が届きました`, loggedInUserKey);
         if (t.staff_key !== assign.key && t.staff_key !== loggedInUserKey) notify(t.staff_key, 'work_assigned', `「${t.text}」の担当が${staff.find((s) => s.key === assign.key)?.name || ''}さんに変わりました`);
       } else if (item.kind === 'pool' && assign.type === 'open') {
         await upsertPool({ ...item.row, target_keys: assign.targets?.length ? assign.targets : null });
