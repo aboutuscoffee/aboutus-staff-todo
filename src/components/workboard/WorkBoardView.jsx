@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { today } from '../../utils';
 import { STORE_INFO, STORE_KEYS } from '../../constants';
 import { addDays } from '../../lib/recurrence';
+import TaskLinks from '../common/TaskLinks';
 import {
   WORK_MODES, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
   hasStoreSteps, commonSteps, finishedDate,
@@ -106,6 +107,7 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   const [name, setName] = useState('');
   const [baseDate, setBaseDate] = useState(addDays(today, 7));
   const [stores, setStores] = useState([]);
+  const [note, setNote] = useState('');
   const template = templates.find((t) => t.id === Number(templateId)) || templates[0];
   const storeStep = hasStoreSteps(template);
   const initialRows = useMemo(() => planWork(template, baseDate, staff, roles, tasks, today, stores), [template, baseDate, staff, roles, tasks, stores]);
@@ -119,7 +121,7 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   const submit = () => {
     const n = name.trim();
     if (!n || !template || !rows.length || missing) return;
-    onGenerate({ template, name: n, baseDate, rows });
+    onGenerate({ template, name: n, baseDate, rows, note: note.trim() });
     onClose();
   };
 
@@ -146,6 +148,10 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
           }} className={input} />
         </label>
       </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-medium text-stone-500">メモ（作業ボードと、担当者のタスクに表示されます）</span>
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="例：入荷日、焙煎度、注意点、資料のURLなど" className={`${input} resize-y`} />
+      </label>
       {storeStep && (
         <div className="flex flex-col gap-1">
           <span className="text-[11px] font-medium text-stone-500">店舗別作業（選んだ店舗の分だけ、重複作業と店舗の作業を作ります）</span>
@@ -268,12 +274,14 @@ function ProjectEditForm({ project, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(project.name);
   const [baseDate, setBaseDate] = useState(project.base_date || '');
   const [shift, setShift] = useState(true);
+  const [note, setNote] = useState(project.note || '');
   const save = () => {
     const n = name.trim();
     if (!n) return;
     const days = shift && project.base_date && baseDate && baseDate !== project.base_date
       ? Math.round((Date.parse(baseDate) - Date.parse(project.base_date)) / 864e5) : 0;
-    onSave(project, { name: n, base_date: baseDate || null }, days);
+    const nt = note.trim();
+    onSave(project, { name: n, base_date: baseDate || null, ...(nt || project.note ? { note: nt || null } : {}) }, days);
     onCancel();
   };
   return (
@@ -282,6 +290,7 @@ function ProjectEditForm({ project, onSave, onDelete, onCancel }) {
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={input} aria-label="案件名" />
         <input type="date" value={baseDate} onChange={(e) => setBaseDate(e.target.value)} className={input} aria-label="基準日" />
       </div>
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="メモ" className={`${input} resize-y`} aria-label="メモ" />
       <label className="flex items-center gap-1.5 text-[11px] text-stone-600">
         <input type="checkbox" checked={shift} onChange={(e) => setShift(e.target.checked)} />
         基準日を変えたら、タスクの期限も同じ日数ずらす
@@ -311,6 +320,12 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
           <button type="button" onClick={() => setMenu((m) => (m === 'edit' ? null : 'edit'))} className="text-[11px] text-stone-400 hover:text-stone-900">編集</button>
         </span>
       </div>
+      {project.note && (
+        <div className="px-3 py-1.5 bg-stone-50 border-t border-stone-100 text-[12px] text-stone-600 whitespace-pre-line break-words">
+          {project.note}
+          <TaskLinks comment={project.note} className="mt-1" />
+        </div>
+      )}
       {menu === 'edit' && <div className="px-3 pb-2"><ProjectEditForm project={project} onSave={onSaveProject} onDelete={onDeleteProject} onCancel={() => setMenu(null)} /></div>}
       {items.map((it) => (
         <ItemRow key={`${it.kind}-${it.id}`} item={it} staff={staff} onToggleDone={onToggleDone} onReassign={onReassign} onDelete={onDeleteItem} />

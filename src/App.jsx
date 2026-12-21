@@ -373,7 +373,9 @@ function AppShell({ data, setData }) {
     if (p.kind === 'assign') {
       if (!s.duties.includes(p.text)) await upsertStaff({ ...s, duties: [...s.duties, p.text] });
     } else {
-      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null, work_project_id: p.work_project_id ?? null, work_order: p.work_order ?? null, work_notify_keys: p.work_notify_keys ?? null });
+      // 作業ボードの募集を受け取ったら、案件のメモをタスクのメモにする
+      const projectNote = p.work_project_id ? workProjects.find((x) => x.id === p.work_project_id)?.note : null;
+      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null, work_project_id: p.work_project_id ?? null, work_order: p.work_order ?? null, work_notify_keys: p.work_notify_keys ?? null, ...(projectNote ? { comment: projectNote } : {}) });
     }
     if (p.created_by && p.created_by !== staffKey) {
       notify(p.created_by, 'pool_claimed', `「${p.text}」を${s.name}さんが受け取りました`);
@@ -554,14 +556,14 @@ function AppShell({ data, setData }) {
       staff_key: assign.key, text, duty: 'その他', priority: 'mid', status: '', done: false, done_date: null,
       deadline: due, workdate: today, minutes: null, restricted: false,
       from_pool: true, pending_approval: true,
-      offered_by: loggedInUserKey, ...link,
+      offered_by: loggedInUserKey, ...(project.note ? { comment: project.note } : {}), ...link,
     });
     notify(assign.key, 'task_offered', `${loggedInStaff?.name}さんから「${text}」の依頼が届きました`, loggedInUserKey);
   };
 
-  const onGenerateWork = async ({ template, name, baseDate, rows }) => {
+  const onGenerateWork = async ({ template, name, baseDate, rows, note }) => {
     try {
-      const project = await upsertWorkProject({ name, template_id: template.id, template_name: template.name, base_date: baseDate || null, created_by: loggedInUserKey });
+      const project = await upsertWorkProject({ name, template_id: template.id, template_name: template.name, base_date: baseDate || null, created_by: loggedInUserKey, ...(note ? { note } : {}) });
       for (const row of rows) await createWorkItem(project, row);
       showToast(`${rows.length}件のタスクを配りました`);
     } catch {
@@ -636,13 +638,19 @@ function AppShell({ data, setData }) {
     try {
       const saved = await upsertWorkProject({ ...project, ...fields, edited_at: new Date().toISOString() });
       const renamed = saved.name !== project.name;
-      if (renamed || shiftDays) {
+      // メモを変えたら、タスクのメモも変える（担当者が自分でメモを書き換えたタスクはそのまま）
+      const oldNote = project.note || '';
+      const noteChanged = (saved.note || '') !== oldNote;
+      if (renamed || shiftDays || noteChanged) {
         const shift = (d) => (d && shiftDays ? addDays(d, shiftDays) : d);
         for (const t of tasks.filter((x) => x.work_project_id === project.id)) {
-          await upsertTask({ ...t, text: renamed ? replaceProjectName(t.text, saved.name) : t.text, deadline: t.done ? t.deadline : shift(t.deadline) });
+          const comment = noteChanged && (t.comment || '') === oldNote ? (saved.note || null) : t.comment;
+          await upsertTask({ ...t, text: renamed ? replaceProjectName(t.text, saved.name) : t.text, deadline: t.done ? t.deadline : shift(t.deadline), comment });
         }
-        for (const p of poolTasks.filter((x) => x.work_project_id === project.id)) {
-          await upsertPool({ ...p, text: renamed ? replaceProjectName(p.text, saved.name) : p.text, deadline: shift(p.deadline) });
+        if (renamed || shiftDays) {
+          for (const p of poolTasks.filter((x) => x.work_project_id === project.id)) {
+            await upsertPool({ ...p, text: renamed ? replaceProjectName(p.text, saved.name) : p.text, deadline: shift(p.deadline) });
+          }
         }
       }
       showToast();
