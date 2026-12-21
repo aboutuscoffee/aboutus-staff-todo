@@ -31,7 +31,7 @@ import PrintRecord from './components/personal/PrintRecord';
 import WorkBoardView from './components/workboard/WorkBoardView';
 import { workText, replaceProjectName } from './lib/workBoard';
 
-const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', workboard: '作業ボード（進捗一覧）', worktemplates: '作業ボード（テンプレート）', settings: '設定', owner: 'オーナーページ' };
+const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', workboard: '作業ボード', worktemplates: '作業ボード', settings: '設定', owner: 'オーナーページ' };
 const MONTHLY_EVAL_START_YM = '2026-07';
 
 export default function App() {
@@ -938,6 +938,9 @@ function AppShell({ data, setData }) {
     });
   };
 
+  // 作業ボードでは左のサイドバーを常に隠し、ヘッダー左の≡から開く
+  const isWorkBoard = view === 'workboard' || view === 'worktemplates';
+
   const topbarTitle = view === 'personal' ? (staff.find((s) => s.key === si)?.name ?? '')
     : view === 'home' ? (loggedInStaff?.name ?? '')
     : (VIEW_TITLES[view] || view);
@@ -945,6 +948,7 @@ function AppShell({ data, setData }) {
   return (
     <div className="flex h-screen overflow-hidden text-[14px] text-stone-900" style={{ fontFamily: 'inherit' }}>
       <Sidebar
+        overlay={isWorkBoard}
         collapsed={collapsed}
         staff={staff}
         roles={roles}
@@ -957,7 +961,7 @@ function AppShell({ data, setData }) {
       />
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <div className="px-2.5 sm:px-3.5 pb-2.5 pt-11 sm:pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-stone-100 flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
-          <button type="button" onClick={() => setCollapsed((c) => !c)} className="text-stone-500 text-lg px-1.5 py-0.5 rounded hover:bg-stone-100 md:hidden">☰</button>
+          <button type="button" onClick={() => setCollapsed((c) => !c)} className={`text-stone-500 text-lg px-1.5 py-0.5 rounded hover:bg-stone-100 ${isWorkBoard ? '' : 'md:hidden'}`} aria-label="メニュー">{isWorkBoard ? '≡' : '☰'}</button>
           <span className="text-base font-semibold flex-1 min-w-0 truncate">{topbarTitle}</span>
           <button type="button" onClick={() => { setQuickAddMode('task'); setQuickAddOpen(true); }} className="text-stone-900 text-base font-semibold leading-none px-1 flex-shrink-0" aria-label="タスク追加">＋</button>
           <button type="button" onClick={() => setCalendarOpen(true)} className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-stone-100 flex-shrink-0" aria-label="カレンダー">

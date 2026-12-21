@@ -12,7 +12,7 @@ function RoleBadge({ staffMember, roles }) {
   return null;
 }
 
-export default function Sidebar({ collapsed, staff, roles, view, si, onGoView, onGoPersonal, onTrySettings, onClose }) {
+export default function Sidebar({ overlay = false, collapsed, staff, roles, view, si, onGoView, onGoPersonal, onTrySettings, onClose }) {
   const groups = { fushimi: [], nijo: [], gm: [] };
   staff.filter((s) => s.is_active).forEach((s) => {
     const role = roles.find((r) => r.key === s.role);
@@ -45,12 +45,12 @@ export default function Sidebar({ collapsed, staff, roles, view, si, onGoView, o
   return (
     <>
       {!collapsed && (
-        <div className="fixed inset-0 bg-black/35 z-30 md:hidden" onClick={onClose} />
+        <div className={`fixed inset-0 bg-black/35 z-30 ${overlay ? '' : 'md:hidden'}`} onClick={onClose} />
       )}
       <div
         className={`bg-[#F5F3EE] flex flex-col z-40 ${
           collapsed ? 'hidden' : 'fixed inset-y-0 left-0 w-[230px] shadow-2xl'
-        } md:static md:flex md:z-auto md:w-[190px] md:min-w-[190px] md:shadow-none md:border-r md:border-stone-200`}
+        } ${overlay ? '' : 'md:static md:flex md:z-auto md:w-[190px] md:min-w-[190px] md:shadow-none md:border-r md:border-stone-200'}`}
       >
         <div className="px-[14px] pb-[10px] pt-11 md:pt-[max(10px,env(safe-area-inset-top))] border-b border-stone-100 flex-shrink-0">
           <span className="text-[13px] font-semibold whitespace-nowrap">ABOUT US COFFEE</span>

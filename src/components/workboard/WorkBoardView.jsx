@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import DateBadge from '../common/DateBadge';
-import { dlClass, today } from '../../utils';
+import { today } from '../../utils';
 import { addDays } from '../../lib/recurrence';
 import {
   WORK_MODES, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
@@ -11,12 +10,13 @@ const btn = 'px-2.5 py-1 rounded-md border border-stone-300 bg-white text-xs';
 const btnDark = 'px-2.5 py-1 rounded-md bg-stone-900 text-white text-xs';
 const input = 'px-[7px] py-1 rounded-md border border-stone-300 text-xs bg-white';
 
+// 1つのタスクに出す状態は、募集中・受け取り待ち・確認待ち・未完了・完了のいずれか
 const STATE_CHIP = {
-  done: { l: '完了', c: 'bg-[#E1F5EE] text-[#085041]' },
-  review: { l: '確認待ち', c: 'bg-[#EEEDFE] text-[#3C3489]' },
-  doing: { l: '担当', c: 'bg-stone-100 text-stone-700' },
-  pending: { l: '依頼中', c: 'bg-[#FAEEDA] text-[#854F0B]' },
   open: { l: '募集中', c: 'bg-[#FCEBEB] text-[#A32D2D]' },
+  pending: { l: '受け取り待ち', c: 'bg-[#FAEEDA] text-[#854F0B]' },
+  review: { l: '確認待ち', c: 'bg-[#EEEDFE] text-[#3C3489]' },
+  doing: { l: '未完了', c: 'bg-stone-100 text-stone-600' },
+  done: { l: '完了', c: 'bg-[#E1F5EE] text-[#085041]' },
 };
 
 const nameOf = (staff, key) => staff.find((s) => s.key === key)?.name || '（不明）';
@@ -144,46 +144,51 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
 }
 
 // ---------------- 案件カード ----------------
+function shortDate(d) {
+  if (!d) return '';
+  const [, m, day] = d.split('-').map(Number);
+  return `${m}/${day}`;
+}
+
+// 1タスク＝1行。行をタップすると、完了・担当変更・削除の操作が下に開く
 function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => itemAssign(item));
   const chip = STATE_CHIP[item.state];
   const who = item.kind === 'pool'
-    ? (item.targets.length ? `候補：${item.targets.map((k) => nameOf(staff, k)).join('・')}` : '候補：全員')
+    ? (item.targets.length ? item.targets.map((k) => nameOf(staff, k)).join('・') : '全員')
     : nameOf(staff, item.staffKey);
+  const done = item.state === 'done';
+  const late = !done && item.deadline && item.deadline < today;
   const canCheck = item.kind === 'task' && item.state !== 'pending';
 
   return (
-    <div className={`px-3 py-2 border-t border-stone-100 ${item.state === 'done' ? 'bg-stone-50' : ''}`}>
-      <div className="flex items-center gap-2.5">
-        <button type="button" disabled={!canCheck} onClick={() => onToggleDone(item)}
-          className={`w-6 h-6 flex-shrink-0 rounded-full border-2 flex items-center justify-center text-[12px] ${
-            item.state === 'done' ? 'bg-[#1D9E75] border-[#1D9E75] text-white' : 'border-stone-300 bg-white'} disabled:opacity-40`}
-          aria-label={item.state === 'done' ? '未完了に戻す' : '完了にする'}>
-          {item.state === 'done' ? '✓' : ''}
-        </button>
-        <div className="flex-1 min-w-0">
-          <div className={`text-[13px] ${item.state === 'done' ? 'line-through text-stone-400' : ''}`}>{item.title}</div>
-          <div className="flex flex-wrap gap-1 mt-1 items-center">
-            <span className={`text-[11px] px-[7px] py-[2px] rounded-full font-medium ${chip.c}`}>{chip.l}</span>
-            <span className="text-[11px] text-stone-600">{who}</span>
-            <DateBadge date={item.deadline} prefix="期限" cls={dlClass(item.deadline, item.state === 'done')} />
+    <div className={`border-t border-stone-100 ${open ? 'bg-stone-50' : ''}`}>
+      <button type="button" onClick={() => { setDraft(itemAssign(item)); setOpen((v) => !v); }}
+        className="w-full grid grid-cols-[84px_minmax(0,1fr)_4.5em_38px] sm:grid-cols-[88px_minmax(0,1fr)_minmax(0,9em)_48px] gap-2 items-center px-3 py-[7px] text-left hover:bg-stone-50"
+        aria-expanded={open}>
+        <span className={`text-[11px] px-[6px] py-[2px] rounded-full font-medium text-center whitespace-nowrap ${chip.c}`}>{chip.l}</span>
+        <span className={`text-[13px] truncate ${done ? 'text-stone-400' : ''}`}>{item.title}</span>
+        <span className={`text-[12px] truncate ${item.kind === 'pool' ? 'text-stone-400' : 'text-stone-600'}`}>{who}</span>
+        <span className={`text-[12px] text-right tabular-nums ${late ? 'text-[#A32D2D] font-semibold' : 'text-stone-500'}`}>{shortDate(item.deadline)}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-2.5 pt-1 flex flex-col gap-2 text-xs">
+          <div className="text-[11px] text-stone-500">
+            {item.title}{item.deadline ? ` · 期限 ${fmtDate(item.deadline)}` : ''}{late ? '（期限切れ）' : ''}
           </div>
-        </div>
-        <div className="flex gap-1 flex-shrink-0">
-          {item.state !== 'done' && (
-            <button type="button" onClick={() => { setDraft(itemAssign(item)); setEditing((v) => !v); }} className="text-[11px] text-stone-500 hover:text-stone-900 px-1.5 py-1">担当変更</button>
+          {!done && (
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start">
+              <div className="flex-1"><AssignPicker value={draft} onChange={setDraft} staff={staff} /></div>
+              <button type="button" className={`${btn} self-start`} onClick={() => { onReassign(item, draft); setOpen(false); }}>担当を変更して通知</button>
+            </div>
           )}
-          <button type="button" onClick={() => window.confirm(`「${item.title}」を削除しますか？`) && onDelete(item)}
-            className="text-stone-400 hover:bg-[#FCEBEB] hover:text-[#A32D2D] px-1 py-0.5 rounded text-xs" aria-label="削除">✕</button>
-        </div>
-      </div>
-      {editing && (
-        <div className="mt-2 ml-8 p-2 rounded-md bg-stone-100 flex flex-col gap-1.5">
-          <AssignPicker value={draft} onChange={setDraft} staff={staff} />
-          <div className="flex gap-1.5">
-            <button type="button" className={btn} onClick={() => setEditing(false)}>キャンセル</button>
-            <button type="button" className={btnDark} onClick={() => { onReassign(item, draft); setEditing(false); }}>変更して通知</button>
+          <div className="flex gap-1.5 flex-wrap">
+            {canCheck && (
+              <button type="button" className={btn} onClick={() => { onToggleDone(item); setOpen(false); }}>{done ? '未完了に戻す' : '完了にする'}</button>
+            )}
+            <button type="button" onClick={() => window.confirm(`「${item.title}」を削除しますか？`) && onDelete(item)}
+              className="px-2.5 py-1 rounded-md text-[#A32D2D] text-xs ml-auto hover:bg-[#FCEBEB]">削除</button>
           </div>
         </div>
       )}
@@ -249,44 +254,27 @@ function ProjectEditForm({ project, onSave, onDelete, onCancel }) {
 }
 
 function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDeleteItem, onAddItem, onSaveProject, onDeleteProject }) {
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [menu, setMenu] = useState(null); // null | 'add' | 'edit'
   const p = projectProgress(items);
-  const doing = items.filter((i) => i.state === 'review').length;
-  const open = items.filter((i) => i.state === 'open' || i.state === 'pending').length;
   return (
-    <div className="rounded-2xl border border-stone-100 bg-white mb-3 overflow-hidden">
-      <div className="p-4">
-        <div className="flex justify-between items-start gap-3">
-          <div className="min-w-0">
-            <div className="text-[15px] font-semibold">{project.name}</div>
-            <div className="text-[11px] text-stone-500 mt-0.5">
-              {project.template_name ? `${project.template_name} · ` : ''}
-              {project.base_date ? `基準日 ${fmtDate(project.base_date)}` : '基準日なし'}
-              {` · ${p.done}/${p.total} 完了`}
-              {open ? ` · 依頼・募集中 ${open}` : ''}
-              {doing ? ` · 確認待ち ${doing}` : ''}
-            </div>
-          </div>
-          <div className="text-right flex-shrink-0">
-            <div className="text-2xl font-semibold leading-none">{p.pct}<span className="text-xs text-stone-500">%</span></div>
-          </div>
-        </div>
-        <div className="h-1.5 rounded-full bg-stone-100 overflow-hidden mt-2.5">
-          <div className="h-full rounded-full bg-[#1D9E75] transition-all" style={{ width: `${p.pct}%` }} />
-        </div>
-        <div className="flex gap-3 mt-2.5">
-          <button type="button" onClick={() => setAdding((v) => !v)} className="text-[11px] text-stone-500 hover:text-stone-900">＋ タスクを追加</button>
-          <button type="button" onClick={() => setEditing((v) => !v)} className="text-[11px] text-stone-500 hover:text-stone-900">✎ 案件を編集</button>
-        </div>
-        {editing && <ProjectEditForm project={project} onSave={onSaveProject} onDelete={onDeleteProject} onCancel={() => setEditing(false)} />}
+    <div className="rounded-xl border border-stone-100 bg-white mb-2.5 overflow-hidden">
+      <div className="flex items-baseline gap-2 px-3 pt-2.5 pb-2">
+        <span className="text-[14px] font-semibold truncate">{project.name}</span>
+        <span className="text-[11px] text-stone-500 whitespace-nowrap">
+          {project.base_date ? `${fmtDate(project.base_date)}` : ''}{` · 完了 ${p.done}/${p.total}`}
+        </span>
+        <span className="ml-auto flex gap-2 flex-shrink-0">
+          <button type="button" onClick={() => setMenu((m) => (m === 'add' ? null : 'add'))} className="text-[11px] text-stone-400 hover:text-stone-900">＋追加</button>
+          <button type="button" onClick={() => setMenu((m) => (m === 'edit' ? null : 'edit'))} className="text-[11px] text-stone-400 hover:text-stone-900">編集</button>
+        </span>
       </div>
+      {menu === 'edit' && <div className="px-3 pb-2"><ProjectEditForm project={project} onSave={onSaveProject} onDelete={onDeleteProject} onCancel={() => setMenu(null)} /></div>}
       {items.map((it) => (
         <ItemRow key={`${it.kind}-${it.id}`} item={it} staff={staff} onToggleDone={onToggleDone} onReassign={onReassign} onDelete={onDeleteItem} />
       ))}
-      {!items.length && <div className="px-4 py-3 border-t border-stone-100 text-xs text-stone-400">タスクがありません</div>}
-      {adding && (
-        <AddItemForm staff={staff} onCancel={() => setAdding(false)}
+      {!items.length && <div className="px-3 py-2 border-t border-stone-100 text-xs text-stone-400">タスクがありません</div>}
+      {menu === 'add' && (
+        <AddItemForm staff={staff} onCancel={() => setMenu(null)}
           onAdd={(row) => onAddItem(project, { ...row, order: Math.max(-1, ...items.map((i) => (i.order === 999 ? -1 : i.order))) + 1 })} />
       )}
     </div>
@@ -365,12 +353,12 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
 
 function TemplateCard({ template, staff, onEdit, onGenerate }) {
   return (
-    <div className="rounded-2xl border border-stone-100 bg-white p-4 mb-3">
-      <div className="flex justify-between items-center gap-2 mb-2">
+    <div className="rounded-xl border border-stone-100 bg-white px-3 py-2.5 mb-2.5">
+      <div className="flex justify-between items-center gap-2 mb-1">
         <span className="text-[14px] font-semibold">{template.name}</span>
-        <div className="flex gap-1.5 flex-shrink-0">
-          <button type="button" className={btn} onClick={onEdit}>編集</button>
-          <button type="button" className={btnDark} onClick={onGenerate}>このテンプレートで生成</button>
+        <div className="flex gap-3 flex-shrink-0">
+          <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={onGenerate}>＋ 生成</button>
+          <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={onEdit}>編集</button>
         </div>
       </div>
       <div className="divide-y divide-stone-100">
@@ -407,7 +395,6 @@ export default function WorkBoardView({
   const active = projects.filter((x) => !x.prog.finished);
   const list = showDone ? projects : active;
   const allItems = active.flatMap((x) => x.items).filter((i) => i.state !== 'done');
-  const unassigned = allItems.filter((i) => i.state === 'open' || i.state === 'pending').length;
   const overdue = allItems.filter((i) => i.deadline && i.deadline < today).length;
   const templates = [...workTemplates].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id);
 
@@ -421,41 +408,40 @@ export default function WorkBoardView({
 
   const tabBtn = (k, l) => (
     <button type="button" onClick={() => onTab(k)}
-      className={`px-3 py-1.5 rounded-md border border-stone-300 text-xs ${tab === k ? 'bg-white font-medium text-stone-900' : 'bg-transparent text-stone-500'}`}>{l}</button>
+      className={`px-2.5 py-1 text-xs rounded-md ${tab === k ? 'bg-white font-semibold text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-900'}`}>{l}</button>
   );
   const openGenerate = (templateId) => {
     if (!templates.length) { onTab('templates'); setEditingTemplate('new'); return; }
     setGenerating({ templateId });
   };
+  const count = (st) => allItems.filter((i) => i.state === st).length;
+  const summary = [
+    ['残り', allItems.length, false],
+    ['募集中', count('open'), count('open') > 0],
+    ['受け取り待ち', count('pending'), count('pending') > 0],
+    ['確認待ち', count('review'), false],
+    ['期限切れ', overdue, overdue > 0],
+  ];
 
   return (
     <div className="max-w-[900px] mx-auto">
-      <div className="flex justify-between items-center gap-2 mb-3.5 flex-wrap">
-        <div className="flex gap-1.5">
-          {tabBtn('progress', '📊 進捗一覧')}
-          {tabBtn('templates', '🧩 テンプレート')}
+      <div className="flex justify-between items-center gap-2 mb-3">
+        <div className="flex gap-1 bg-stone-200/60 rounded-lg p-0.5">
+          {tabBtn('progress', '進捗一覧')}
+          {tabBtn('templates', 'テンプレート')}
         </div>
-        <button type="button" className={btnDark} onClick={() => openGenerate(templates[0]?.id)}>＋ 作業を生成</button>
+        <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900" onClick={() => openGenerate(templates[0]?.id)}>＋ 作業を生成</button>
       </div>
 
       {tab === 'progress' && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-            {[
-              ['進行中の案件', active.length, false],
-              ['残りのタスク', allItems.length, false],
-              ['依頼・募集中', unassigned, unassigned > 0],
-              ['期限切れ', overdue, overdue > 0],
-            ].map(([l, n, hot]) => (
-              <div key={l} className="rounded-xl bg-white border border-stone-100 px-3 py-2.5">
-                <div className={`text-2xl font-semibold leading-tight ${hot ? 'text-[#A32D2D]' : ''}`}>{n}</div>
-                <div className="text-[11px] text-stone-500">{l}</div>
-              </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 items-baseline mb-3 px-1">
+            {summary.map(([l, n, hot]) => (
+              <span key={l} className="text-[11px] text-stone-500 whitespace-nowrap">
+                {l} <b className={`text-[15px] ${hot ? 'text-[#A32D2D]' : 'text-stone-900'}`}>{n}</b>
+              </span>
             ))}
-          </div>
-          <div className="flex justify-between items-center mb-2">
-            <div className="text-[13px] font-semibold">進行中の作業</div>
-            <label className="flex items-center gap-1.5 text-[11px] text-stone-600">
+            <label className="ml-auto flex items-center gap-1 text-[11px] text-stone-500">
               <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
               完了した案件も表示
             </label>
@@ -466,10 +452,9 @@ export default function WorkBoardView({
               onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
           ))}
           {!list.length && (
-            <div className="rounded-2xl border-2 border-dashed border-stone-200 p-8 text-center text-xs text-stone-500">
-              {projects.length ? '進行中の案件はありません。' : 'まだ案件がありません。'}
-              <br />テンプレートを選んで作業を生成すると、担当者のタスク・依頼・募集として届きます。
-              <div className="mt-3"><button type="button" className={btnDark} onClick={() => openGenerate(templates[0]?.id)}>＋ 作業を生成</button></div>
+            <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-xs text-stone-500">
+              {projects.length ? '進行中の作業はありません。' : 'まだ作業がありません。'}
+              <br />右上の「＋ 作業を生成」から、テンプレートを選んで作業を作れます。
             </div>
           )}
         </>
@@ -479,7 +464,7 @@ export default function WorkBoardView({
         <>
           <div className="flex justify-between items-center gap-2 mb-2 flex-wrap">
             <p className="text-[11px] text-stone-500 m-0">テンプレートを直しても、生成済みのタスクは変わりません。次に生成する分から反映されます。</p>
-            <button type="button" className={btn} onClick={() => setEditingTemplate('new')}>＋ テンプレートを作る</button>
+            <button type="button" className="text-[11px] text-stone-400 hover:text-stone-900 whitespace-nowrap" onClick={() => setEditingTemplate('new')}>＋ テンプレートを作る</button>
           </div>
           {templates.map((t) => (
             <TemplateCard key={t.id} template={t} staff={staff} onEdit={() => setEditingTemplate(t)} onGenerate={() => openGenerate(t.id)} />
