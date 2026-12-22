@@ -5,7 +5,7 @@ import { resetStaffPassword, createStaffWithAuth } from './lib/adminAuth';
 import { today, pastMonthKeys, monthKey, monthLabel, isoDate } from './utils';
 import { supabase } from './lib/supabase';
 import { SessionProvider, useSession } from './context/SessionContext';
-import { isAdminRole, isOwnerRole, canAssignOwner, canRestrictTask, canConfirmTraining, currentOwnerKey } from './lib/permissions';
+import { isAdminRole, canProxyDone, proxyDoneRecipients, isOwnerRole, canAssignOwner, canRestrictTask, canConfirmTraining, currentOwnerKey } from './lib/permissions';
 import { computeMonthlyStats } from './lib/selectors';
 import { pendingOccurrences, addDays, addMonths, recurrenceLabel } from './lib/recurrence';
 import { ADVANCED_GROUP_INDEX } from './lib/trainingData';
@@ -608,6 +608,30 @@ function AppShell({ data, setData }) {
     }
   };
 
+  // オーナーのタスクをスタッフが代理で完了にする（確認は画面側で出す）。オーナーとGMに知らせる
+  const onProxyWorkDone = async (item) => {
+    const t = item.row;
+    if (item.kind !== 'task' || !canProxyDone(staff, roles, loggedInUserKey, t)) return;
+    const me = loggedInStaff?.name || '';
+    try {
+      await upsertTask({ ...t, done: true, done_date: today, status: '', pending_approval: false });
+      const sent = new Set([loggedInUserKey]);
+      proxyDoneRecipients(staff, roles, t).forEach((key) => {
+        if (sent.has(key)) return;
+        sent.add(key);
+        notify(key, 'work_done', `${me}さんがオーナーのタスク「${t.text}」を代理で完了しました`, loggedInUserKey);
+      });
+      if (t.offered_by && !sent.has(t.offered_by)) {
+        sent.add(t.offered_by);
+        notify(t.offered_by, 'task_offer_done', `${me}さんが依頼タスク「${t.text}」を代理で完了しました`);
+      }
+      notifyWorkDone(t, me, loggedInUserKey, sent);
+      showToast('代理で完了しました');
+    } catch {
+      showToast('変更に失敗しました', 'error');
+    }
+  };
+
   // 担当の変更。タスク⇔募集の切り替えは行を作り直し、担当者の変更はタスクをそのまま更新する
   const onReassignWorkItem = async (item, assign) => {
     const project = workProjects.find((p) => p.id === item.row.work_project_id);
@@ -1101,7 +1125,7 @@ function AppShell({ data, setData }) {
               canForceDone={isAdminRole(staff, roles, loggedInUserKey)}
               workTemplates={workTemplates} workProjects={workProjects} workBoardReady={workBoardReady}
               onGenerate={onGenerateWork} onSaveTemplate={onSaveWorkTemplate} onDeleteTemplate={onDeleteWorkTemplate}
-              onToggleDone={onToggleWorkDone} onReassign={onReassignWorkItem} onAddItem={onAddWorkItem} onDeleteItem={onDeleteWorkItem}
+              onToggleDone={onToggleWorkDone} onProxyDone={onProxyWorkDone} canProxyDone={(t) => canProxyDone(staff, roles, loggedInUserKey, t)} onReassign={onReassignWorkItem} onAddItem={onAddWorkItem} onDeleteItem={onDeleteWorkItem}
               onSaveProject={onSaveWorkProject} onDeleteProject={onDeleteWorkProject}
             />
           )}

@@ -29,6 +29,18 @@ export function isOwnerRole(staff, roles, key) {
   return !!role?.is_owner;
 }
 
+// 作業ボードのオーナーのタスクは、GM・オーナー以外のスタッフも代理で完了にできる
+export function canProxyDone(staff, roles, viewerKey, task) {
+  return !!viewerKey && !!task.work_project_id && !task.done
+    && !isAdminRole(staff, roles, viewerKey) && isOwnerRole(staff, roles, task.staff_key);
+}
+
+// 代理完了を知らせる相手：担当のオーナーと、在籍中のGM全員
+export function proxyDoneRecipients(staff, roles, task) {
+  const gms = staff.filter((s) => s.is_active && findRole(roles, s.role)?.key === 'GM').map((s) => s.key);
+  return [...new Set([task.staff_key, ...gms])];
+}
+
 export function canConfirmTraining(staff, roles, key) {
   const staffMember = staff.find((s) => s.key === key);
   const role = staffMember && findRole(roles, staffMember.role);

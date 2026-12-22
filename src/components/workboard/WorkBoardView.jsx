@@ -203,7 +203,7 @@ function shortDate(d) {
 }
 
 // 1タスク＝1行。行をタップすると、完了・担当変更・削除の操作が下に開く
-function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
+function ItemRow({ item, staff, onToggleDone, onProxyDone, canProxyDone, onReassign, onDelete }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => itemAssign(item));
   const chip = STATE_CHIP[item.state];
@@ -214,6 +214,8 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
   const late = !done && item.deadline && item.deadline < today;
   // GM・オーナーだけ：受け取り待ち・募集中も含めて強制的に完了にできる（完了済みは未完了に戻せる）
   const canCheck = !!onToggleDone && (item.kind === 'task' || !done);
+  // スタッフ：オーナーのタスクだけ、確認のうえ代理で完了にできる
+  const canProxy = item.kind === 'task' && !!canProxyDone?.(item.row);
 
   return (
     <div className={`border-t border-stone-100 ${open ? 'bg-stone-50' : ''}`}>
@@ -241,6 +243,12 @@ function ItemRow({ item, staff, onToggleDone, onReassign, onDelete }) {
               <button type="button" className={btn}
                 onClick={() => { if (!done && item.state !== 'doing' && item.state !== 'review' && !window.confirm(`「${item.title}」はまだ${item.state === 'open' ? '担当者が決まっていません' : '受け取られていません'}。完了にしますか？`)) return; onToggleDone(item); setOpen(false); }}>
                 {done ? '未完了に戻す' : '完了にする'}
+              </button>
+            )}
+            {canProxy && (
+              <button type="button" className={btn}
+                onClick={() => { if (!window.confirm(`オーナーのタスクを代理で完了しますか？\n「${item.title}」`)) return; onProxyDone(item); setOpen(false); }}>
+                代理で完了にする
               </button>
             )}
             <button type="button" onClick={() => window.confirm(`「${item.title}」を削除しますか？`) && onDelete(item)}
@@ -312,7 +320,7 @@ function ProjectEditForm({ project, onSave, onDelete, onCancel }) {
   );
 }
 
-function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDeleteItem, onAddItem, onSaveProject, onDeleteProject }) {
+function ProjectCard({ project, items, staff, onToggleDone, onProxyDone, canProxyDone, onReassign, onDeleteItem, onAddItem, onSaveProject, onDeleteProject }) {
   const [menu, setMenu] = useState(null); // null | 'add' | 'edit'
   const p = projectProgress(items);
   return (
@@ -334,7 +342,7 @@ function ProjectCard({ project, items, staff, onToggleDone, onReassign, onDelete
       )}
       {menu === 'edit' && <div className="px-3 pb-2"><ProjectEditForm project={project} onSave={onSaveProject} onDelete={onDeleteProject} onCancel={() => setMenu(null)} /></div>}
       {items.map((it) => (
-        <ItemRow key={`${it.kind}-${it.id}`} item={it} staff={staff} onToggleDone={onToggleDone} onReassign={onReassign} onDelete={onDeleteItem} />
+        <ItemRow key={`${it.kind}-${it.id}`} item={it} staff={staff} onToggleDone={onToggleDone} onProxyDone={onProxyDone} canProxyDone={canProxyDone} onReassign={onReassign} onDelete={onDeleteItem} />
       ))}
       {!items.length && <div className="px-3 py-2 border-t border-stone-100 text-xs text-stone-400">タスクがありません</div>}
       {menu === 'add' && (
@@ -577,7 +585,7 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
 export default function WorkBoardView({
   tab, onTab, staff, roles, tasks, poolTasks, workTemplates, workProjects, workBoardReady,
   onGenerate, onSaveTemplate, onDeleteTemplate,
-  onToggleDone, onReassign, onAddItem, onDeleteItem, onSaveProject, onDeleteProject, canForceDone = false,
+  onToggleDone, onProxyDone, canProxyDone, onReassign, onAddItem, onDeleteItem, onSaveProject, onDeleteProject, canForceDone = false,
 }) {
   // 作業ボード上で完了・未完了を切り替えられるのは GM・オーナーだけ
   const toggleDone = canForceDone ? onToggleDone : null;
@@ -651,7 +659,7 @@ export default function WorkBoardView({
           </div>
           {list.map(({ project, items }) => (
             <ProjectCard key={project.id} project={project} items={items} staff={staff}
-              onToggleDone={toggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
+              onToggleDone={toggleDone} onProxyDone={onProxyDone} canProxyDone={canProxyDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
               onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
           ))}
           {!list.length && (
@@ -665,7 +673,7 @@ export default function WorkBoardView({
               <div className="text-[11px] font-semibold text-stone-500 mt-5 mb-1.5 px-1">最近完了した作業（3週間）</div>
               {recent.map(({ project, items, finishedOn }) => (
                 <RecentProject key={project.id} project={project} items={items} finishedOn={finishedOn} staff={staff}
-                  onToggleDone={toggleDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
+                  onToggleDone={toggleDone} onProxyDone={onProxyDone} canProxyDone={canProxyDone} onReassign={onReassign} onDeleteItem={onDeleteItem}
                   onAddItem={onAddItem} onSaveProject={onSaveProject} onDeleteProject={onDeleteProject} />
               ))}
             </>
