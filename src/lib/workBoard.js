@@ -92,7 +92,9 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
     }
     const title = store ? `${st.title}（${storeLabel(store)}）` : st.title;
     const fixed = st.mode === 'fixed' || st.mode === 'request';
-    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, fixed, notifyKeys: st.notify_keys || [] };
+    // 重複作業で店舗ごとに通知先を決めてあれば、その店舗の分だけに知らせる
+    const notifyKeys = (store && st.dup && st.store_notify ? st.store_notify[store] : st.notify_keys) || [];
+    return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, fixed, notifyKeys };
   });
 }
 

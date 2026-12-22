@@ -396,8 +396,9 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
     const n = name.trim();
     // 店舗別作業をオフにしたら、重複作業の印と店舗だけの作業は保存しない
     const clean = steps.filter((s) => s.title.trim() && (storeWork || !s.store)).map((s) => {
-      const { dup, ...rest } = s;
-      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(storeWork && dup && !s.store ? { dup: true } : {}) };
+      const { dup, store_notify, ...rest } = s;
+      const isDup = storeWork && dup && !s.store;
+      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(isDup ? { dup: true, ...(store_notify ? { store_notify } : {}) } : {}) };
     });
     if (!n || !clean.length) return;
     const { store_work, ...base } = template || {};
@@ -424,6 +425,16 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
     // 店舗を選ばずに生成したとき（重複せず1つだけ作るとき）用に、全店舗分をまとめたものも持っておく
     const staff_keys = [...new Set(STORE_KEYS.flatMap((x) => store_staff[x]))];
     return { ...s, store_staff, staff_keys };
+  }));
+  // 重複作業の完了通知先も店舗ごとに持つ。まだ分けていないときは、共通の通知先を両方の店舗の初期値にする
+  const storeNotifyOf = (s, k) => s.store_notify?.[k] ?? (s.notify_keys || []);
+  const toggleStoreNotify = (i, k, key) => setSteps((ss) => ss.map((s, j) => {
+    if (j !== i) return s;
+    const store_notify = Object.fromEntries(STORE_KEYS.map((x) => [x, storeNotifyOf(s, x)]));
+    const cur = store_notify[k];
+    store_notify[k] = cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key];
+    // 店舗を選ばずに生成したとき用に、全店舗分をまとめたものも持っておく
+    return { ...s, store_notify, notify_keys: [...new Set(STORE_KEYS.flatMap((x) => store_notify[x]))] };
   }));
   const staffGroups = (s) => {
     const keys = s.store ? [s.store] : STORE_KEYS;
@@ -479,16 +490,13 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         )) : people.map((p) => chip(s.staff_keys.includes(p.key), () => toggleStaff(i, p.key), p))}
       </div>
       <div className="flex flex-wrap gap-1">
-        <span className="text-[11px] text-stone-500 w-full">完了したら通知する人</span>
-        {people.map((p) => {
-          const on = (s.notify_keys || []).includes(p.key);
-          return (
-            <button key={p.key} type="button" onClick={() => toggleStaff(i, p.key, 'notify_keys')}
-              className={`px-2 py-0.5 rounded-full border text-[11px] ${on ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white text-stone-600'}`}>
-              {p.name}
-            </button>
-          );
-        })}
+        <span className="text-[11px] text-stone-500 w-full">完了したら通知する人{isDupStep(s) ? '（店舗ごと）' : ''}</span>
+        {isDupStep(s) ? STORE_KEYS.map((k) => (
+          <div key={k} className="flex flex-wrap items-center gap-1 w-full">
+            <span className="text-[10px] text-stone-400 w-[4.5em] flex-shrink-0">{STORE_INFO[k].label}</span>
+            {people.map((p) => chip(storeNotifyOf(s, k).includes(p.key), () => toggleStoreNotify(i, k, p.key), p))}
+          </div>
+        )) : people.map((p) => chip((s.notify_keys || []).includes(p.key), () => { toggleStaff(i, p.key, 'notify_keys'); setStep(i, { store_notify: undefined }); }, p))}
       </div>
     </div>
   );
@@ -573,7 +581,13 @@ function TemplateCard({ template, staff, onEdit, onGenerate }) {
                 ? `：${STORE_KEYS.filter((k) => s.store_staff[k]?.length).map((k) => `${STORE_INFO[k].label} ${s.store_staff[k].map((x) => nameOf(staff, x)).join('・')}`).join(' / ')}`
                 : s.staff_keys?.length ? `：${s.staff_keys.map((k) => nameOf(staff, k)).join('・')}` : ''}
             </span>
-            {s.notify_keys?.length > 0 && <span>完了通知：{s.notify_keys.map((k) => nameOf(staff, k)).join('・')}</span>}
+            {s.notify_keys?.length > 0 && (
+              <span>
+                完了通知：{hasStoreSteps(template) && s.dup && !s.store && s.store_notify
+                  ? STORE_KEYS.filter((k) => s.store_notify[k]?.length).map((k) => `${STORE_INFO[k].label} ${s.store_notify[k].map((x) => nameOf(staff, x)).join('・')}`).join(' / ')
+                  : s.notify_keys.map((k) => nameOf(staff, k)).join('・')}
+              </span>
+            )}
           </div>
         ))}
       </div>
