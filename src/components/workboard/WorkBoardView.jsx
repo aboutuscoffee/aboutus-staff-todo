@@ -4,7 +4,7 @@ import { today } from '../../utils';
 import { STORE_INFO, STORE_KEYS } from '../../constants';
 import { addDays } from '../../lib/recurrence';
 import {
-  WORK_MODES, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
+  WORK_MODES, workMode, workModeLabel, selectableStaff, planWork, projectItems, projectProgress, itemAssign,
   hasStoreSteps, commonSteps, finishedDate,
 } from '../../lib/workBoard';
 
@@ -101,7 +101,7 @@ function GenAssign({ value, onChange, staff }) {
 }
 
 // ---------------- 作業を生成 ----------------
-function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGenerate, onClose }) {
+function GenerateModal({ staff, roles, templates, initialTemplateId, onGenerate, onClose }) {
   const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id);
   const [name, setName] = useState('');
   const [baseDate, setBaseDate] = useState(addDays(today, 7));
@@ -109,7 +109,7 @@ function GenerateModal({ staff, roles, tasks, templates, initialTemplateId, onGe
   const [note, setNote] = useState('');
   const template = templates.find((t) => t.id === Number(templateId)) || templates[0];
   const storeStep = hasStoreSteps(template);
-  const initialRows = useMemo(() => planWork(template, baseDate, staff, roles, tasks, today, stores), [template, baseDate, staff, roles, tasks, stores]);
+  const initialRows = useMemo(() => planWork(template, baseDate, staff, roles, today, stores), [template, baseDate, staff, roles, stores]);
   const [overrides, setOverrides] = useState({});
   const rowKey = (r) => `${template?.id}-${r.key}`;
   const rows = initialRows.map((r) => ({ ...r, ...(overrides[rowKey(r)] || {}) }));
@@ -375,7 +375,7 @@ function RecentProject({ project, items, finishedOn, ...rest }) {
 }
 
 // ---------------- テンプレート ----------------
-const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'auto', staff_keys: [], notify_keys: [], ...(store ? { store } : {}) });
+const emptyStep = (store = null) => ({ title: '', offset: 0, mode: 'open', staff_keys: [], notify_keys: [], ...(store ? { store } : {}) });
 
 function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(template?.name || '');
@@ -398,7 +398,7 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
     const clean = steps.filter((s) => s.title.trim() && (storeWork || !s.store)).map((s) => {
       const { dup, store_notify, ...rest } = s;
       const isDup = storeWork && dup && !s.store;
-      return { ...rest, title: s.title.trim(), offset: Number(s.offset) || 0, ...(isDup ? { dup: true, ...(store_notify ? { store_notify } : {}) } : {}) };
+      return { ...rest, mode: workMode(s.mode), title: s.title.trim(), offset: Number(s.offset) || 0, ...(isDup ? { dup: true, ...(store_notify ? { store_notify } : {}) } : {}) };
     });
     if (!n || !clean.length) return;
     const { store_work, ...base } = template || {};
@@ -461,21 +461,19 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         <span className="text-[11px] text-stone-500">期限：基準日の</span>
         <input type="number" value={s.offset} onChange={(e) => setStep(i, { offset: e.target.value })} className={`${input} w-16`} aria-label="何日前" />
         <span className="text-[11px] text-stone-500">日前</span>
-        <select value={s.mode === 'request' ? 'fixed' : s.mode} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
+        <select value={workMode(s.mode)} onChange={(e) => setStep(i, { mode: e.target.value })} className={`${input} ml-auto`} aria-label="振り分け方">
           {WORK_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
         </select>
       </div>
       <div className="flex flex-wrap gap-1">
         <span className="text-[11px] text-stone-500 w-full">
           {isDupStep(s)
-            ? (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（店舗ごとに、最初に選んだ人）'
-              : s.mode === 'open' ? '依頼する人（店舗ごとに、選んだ中で早い者勝ち）'
-                : '候補（店舗ごとに、選んだ中で手の空いている人）')
+            ? (workMode(s.mode) === 'fixed' ? '依頼する人（店舗ごとに、最初に選んだ人）'
+              : '依頼する人（店舗ごとに、選んだ中で早い者勝ち。選ばなければその店舗のオーナー以外の全員）')
             : storeScoped(s)
-            ? (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で最初に選んだ人）'
-              : s.mode === 'open' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で早い者勝ち）'
-                : '候補（店舗ごとに、その店舗に所属する人の中で手の空いている人）')
-            : (s.mode === 'fixed' || s.mode === 'request' ? '依頼する人（最初に選んだ人）' : s.mode === 'open' ? '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）' : '候補')}
+            ? (workMode(s.mode) === 'fixed' ? '依頼する人（店舗ごとに、その店舗に所属する人の中で最初に選んだ人）'
+              : '依頼する人（店舗ごとに、その店舗に所属する人の中で早い者勝ち。選ばなければその店舗のオーナー以外の全員）')
+            : (workMode(s.mode) === 'fixed' ? '依頼する人（最初に選んだ人）' : '依頼する人（選んだ中で早い者勝ち。選ばなければ全員）')}
         </span>
         {isDupStep(s) ? STORE_KEYS.map((k) => (
           <div key={k} className="flex flex-wrap items-center gap-1 w-full">
@@ -515,7 +513,7 @@ function TemplateEditor({ template, staff, onSave, onDelete, onCancel }) {
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="例：豆のリリース" className={input} />
       </label>
       <p className="text-[11px] text-stone-500 leading-relaxed m-0">
-        「日前」は基準日の何日前が期限か（当日は0、後なら-1など）。「自動で依頼」は候補の中で、いま担当している未完了タスクが一番少ない人に依頼します（候補を選ばなければオーナー以外の全員）。「担当者を決めて依頼」は最初に選んだ人に依頼します。依頼は通常の依頼タスクと同じく、相手が受け取ると担当になります。
+        「日前」は基準日の何日前が期限か（当日は0、後なら-1など）。「担当者を決めて依頼」は最初に選んだ人に依頼します。「複数人に依頼」は選んだ人全員に届き、最初に受け取った人が担当になります。依頼は通常の依頼タスクと同じく、相手が受け取ると担当になります。
       </p>
       <div className="text-[12px] font-semibold">作業</div>
       {common.map(({ s, i }) => stepCard(s, i))}
@@ -709,7 +707,7 @@ export default function WorkBoardView({
       )}
 
       {generating && (
-        <GenerateModal staff={staff} roles={roles} tasks={tasks} templates={templates}
+        <GenerateModal staff={staff} roles={roles} templates={templates}
           initialTemplateId={generating.templateId} onGenerate={onGenerate} onClose={() => setGenerating(null)} />
       )}
       {editingTemplate && (

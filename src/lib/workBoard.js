@@ -4,14 +4,15 @@ import { STORE_INFO, STORE_KEYS } from '../constants';
 
 // 作業ボード（不定期作業のテンプレートと案件）の共通処理
 
-// 担当者が決まる作業（自動・固定）は、すべて通常の依頼タスク（受け取り承認あり）として届く
+// 担当者が決まっている作業は、通常の依頼タスク（受け取り承認あり）として届く
 export const WORK_MODES = [
-  { v: 'auto', l: '自動で依頼（手の空いている人）' },
   { v: 'fixed', l: '担当者を決めて依頼' },
   { v: 'open', l: '複数人に依頼（早い者勝ち）' },
 ];
-// 以前の「指名して依頼」は「担当者を決めて依頼」と同じ扱い
-export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === (v === 'request' ? 'fixed' : v))?.l || '';
+// 保存済みテンプレートの古い設定も読めるようにする：
+// 以前の「指名して依頼」(request) は「担当者を決めて依頼」、以前の「自動で依頼」(auto) は「複数人に依頼」として扱う
+export const workMode = (v) => (v === 'fixed' || v === 'request' ? 'fixed' : 'open');
+export const workModeLabel = (v) => WORK_MODES.find((m) => m.v === workMode(v)).l;
 
 // 店舗別作業：テンプレートで「店舗別作業」をオンにすると、次の2つを設定できる
 //   重複作業     : 共通の作業のうち dup: true のもの。生成時に選んだ店舗ごとに「作業名（店舗名）」で作る
@@ -34,22 +35,15 @@ export function selectableStaff(staff) {
   return staff.filter((s) => s.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 }
 
-// 担当中（未完了）のタスク数
-export function openLoad(tasks, staffKey) {
-  return tasks.filter((t) => t.staff_key === staffKey && !t.done).length;
-}
-
 // テンプレートと基準日、選んだ店舗から、作られる作業と担当の案を出す。
 // 店舗ごとの作業は「作業名（伏見店）」として店舗の数だけ展開し、担当・候補はその店舗のスタッフから選ぶ。
 // assign: { type: 'request' | 'open', key, targets }
-export function planWork(template, baseDate, staff, roles, tasks, todayStr, stores = []) {
+export function planWork(template, baseDate, staff, roles, todayStr, stores = []) {
   const pool = selectableStaff(staff);
   const activeKeys = pool.map((s) => s.key);
   const storeOf = (k) => pool.find((s) => s.key === k)?.stores || [];
-  // 自動で振るときの既定の候補：オーナーを除いた在籍スタッフ
-  const defaultAuto = pool.filter((s) => !findRole(roles, s.role)?.is_owner).map((s) => s.key);
-  const loads = {};
-  activeKeys.forEach((k) => { loads[k] = openLoad(tasks, k); });
+  // 店舗の作業で依頼する人を選んでいないときの相手：オーナーを除いた在籍スタッフ（このうちその店舗の人に依頼する）
+  const defaultPeople = pool.filter((s) => !findRole(roles, s.role)?.is_owner).map((s) => s.key);
 
   // 作業を店舗ごとに展開する
   const expanded = [];
@@ -74,24 +68,15 @@ export function planWork(template, baseDate, staff, roles, tasks, todayStr, stor
     const chosenHere = perStore ? chosen : (inStore(chosen).length ? inStore(chosen) : chosen);
     const deadline = baseDate ? addDays(baseDate, -(Number(st.offset) || 0)) : todayStr;
     let assign;
-    if (st.mode === 'fixed' || st.mode === 'request') {
+    const fixed = workMode(st.mode) === 'fixed';
+    if (fixed) {
       // 担当者を決めて依頼：テンプレートで決めた人。決めていなければ未選択にして、生成画面で選んでもらう
       assign = { type: 'request', key: chosenHere[0] || '', targets: [] };
-      if (chosenHere[0]) loads[chosenHere[0]] += 1;
-    } else if (st.mode === 'open') {
-      assign = { type: 'open', key: '', targets: chosen.length ? chosenHere : (store ? inStore(defaultAuto) : []) };
     } else {
-      const cands = chosenHere.length ? chosenHere : (inStore(defaultAuto).length ? inStore(defaultAuto) : defaultAuto);
-      const key = [...cands].sort((a, b) => loads[a] - loads[b] || cands.indexOf(a) - cands.indexOf(b))[0];
-      if (key) {
-        loads[key] += 1;
-        assign = { type: 'request', key, targets: [] };
-      } else {
-        assign = { type: 'open', key: '', targets: [] };
-      }
+      // 複数人に依頼：選んだ人（選んでいなければ、店舗の作業はその店舗の人、それ以外は全員）の中で早い者勝ち
+      assign = { type: 'open', key: '', targets: chosen.length ? chosenHere : (store ? inStore(defaultPeople) : []) };
     }
     const title = store ? `${st.title}（${storeLabel(store)}）` : st.title;
-    const fixed = st.mode === 'fixed' || st.mode === 'request';
     // 重複作業で店舗ごとに通知先を決めてあれば、その店舗の分だけに知らせる
     const notifyKeys = (store && st.dup && st.store_notify ? st.store_notify[store] : st.notify_keys) || [];
     return { key: `${si}-${store || ''}`, title, order: i, deadline, assign, fixed, notifyKeys };
