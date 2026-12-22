@@ -147,7 +147,7 @@ function AppShell({ data, setData }) {
   }, []);
 
   const notify = useCallback((staffKey, type, message, fromKey, relatedId) => {
-    if (fromKey && fromKey !== staffKey && (type === 'task_offered' || type === 'memo' || type === 'work_done')) {
+    if (fromKey && fromKey !== staffKey && (type === 'task_offered' || type === 'memo' || type === 'work_done' || type === 'pool_available')) {
       sendPush(staffKey, 'ABOUT US STAFF TODO', message).catch(() => {});
     }
     return upsertItem('notifications', { staff_key: staffKey, type, message, from_key: fromKey || null, related_id: relatedId || null, read: false }, 'id')
@@ -364,21 +364,24 @@ function AppShell({ data, setData }) {
     setQuickAddMode('pool');
     setQuickAddOpen(true);
   };
-  const onClaimPool = async (poolId, staffKey) => {
+  const onClaimPool = async (poolId, staffKey, deadline) => {
     const p = poolTasks.find((x) => x.id === poolId);
     const s = staff.find((x) => x.key === staffKey);
     if (!p || !s) { alert('担当者を選択してください'); return; }
     if (p.target_keys && p.target_keys.length && !p.target_keys.includes(staffKey)) return;
+    // 作業ボードの依頼は、受け取る人が期限を変えて受け取れる
+    const newDeadline = p.work_project_id && deadline && deadline !== p.deadline ? deadline : null;
     await removePool(poolId);
     if (p.kind === 'assign') {
       if (!s.duties.includes(p.text)) await upsertStaff({ ...s, duties: [...s.duties, p.text] });
     } else {
       // 作業ボードの募集を受け取ったら、案件のメモをタスクのメモにする
       const projectNote = p.work_project_id ? workProjects.find((x) => x.id === p.work_project_id)?.note : null;
-      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null, work_project_id: p.work_project_id ?? null, work_order: p.work_order ?? null, work_notify_keys: p.work_notify_keys ?? null, ...(projectNote ? { comment: projectNote } : {}) });
+      await upsertTask({ staff_key: staffKey, text: p.text, duty: 'その他', priority: p.priority || 'mid', status: '', done: false, done_date: null, deadline: newDeadline || p.deadline || today, workdate: today, minutes: p.minutes, from_pool: true, offered_by: p.created_by || null, work_project_id: p.work_project_id ?? null, work_order: p.work_order ?? null, work_notify_keys: p.work_notify_keys ?? null, ...(projectNote ? { comment: projectNote } : {}) });
     }
     if (p.created_by && p.created_by !== staffKey) {
-      notify(p.created_by, 'pool_claimed', `「${p.text}」を${s.name}さんが受け取りました`);
+      const [, m, d] = (newDeadline || '').split('-').map(Number);
+      notify(p.created_by, 'pool_claimed', `「${p.text}」を${s.name}さんが受け取りました${newDeadline ? `（期限を${m}/${d}に変更）` : ''}`);
     }
     showToast();
   };
@@ -547,7 +550,8 @@ function AppShell({ data, setData }) {
       const targets = assign.targets || [];
       await upsertPool({ text, kind: 'todo', deadline: due, workdate: null, minutes: null, priority: 'mid', target_keys: targets.length ? targets : null, created_by: loggedInUserKey, created_at: today, ...link });
       const recipients = targets.length ? targets : staff.filter((s) => s.is_active && s.key !== loggedInUserKey).map((s) => s.key);
-      recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`));
+      // 依頼した人を渡すと、プッシュ通知も送られる
+      recipients.forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${text}」が届きました`, loggedInUserKey));
       return;
     }
     // 担当者が決まった作業は、通常の依頼タスクと同じく「受け取り承認あり」で依頼する（通知・プッシュ通知つき）。
@@ -646,6 +650,12 @@ function AppShell({ data, setData }) {
         if (t.staff_key !== assign.key && t.staff_key !== loggedInUserKey) notify(t.staff_key, 'work_assigned', `「${t.text}」の担当が${staff.find((s) => s.key === assign.key)?.name || ''}さんに変わりました`);
       } else if (item.kind === 'pool' && assign.type === 'open') {
         await upsertPool({ ...item.row, target_keys: assign.targets?.length ? assign.targets : null });
+        // 依頼先に新しく加わった人だけに知らせる（変更前が「全員」なら、もう全員に届いている）
+        const before = item.row.target_keys || [];
+        if (before.length) {
+          const after = assign.targets?.length ? assign.targets : staff.filter((s) => s.is_active && s.key !== loggedInUserKey).map((s) => s.key);
+          after.filter((key) => !before.includes(key)).forEach((key) => notify(key, 'pool_available', `新しい依頼タスク「${item.row.text}」が届きました`, loggedInUserKey));
+        }
       } else {
         if (item.kind === 'task') await removeTask(item.id); else await removePool(item.id);
         await createWorkItem(project, { title: item.title, deadline: item.deadline, order: item.order === 999 ? null : item.order, assign, notifyKeys: item.row.work_notify_keys });
