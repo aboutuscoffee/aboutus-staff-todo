@@ -5,6 +5,7 @@ import DateBadge from './DateBadge';
 import PriorityBadge from './PriorityBadge';
 import ProgressSlider from './ProgressSlider';
 import StatusSelect from './StatusSelect';
+import { ReviewActions } from './ReviewDialogs';
 import TaskEditPanel from '../personal/TaskEditPanel';
 import { dlClass } from '../../utils';
 import TaskLinks from './TaskLinks';
@@ -15,6 +16,9 @@ const SWIPE_OPEN = -112;
 export default function TaskItem({ task, duties, staffName, onOpenStaff, isOwner = true, onConvertToRequest, onStopRecurrence, onToggleDone, onDelete, onSave, onStatusChange, onReleaseToPool }) {
   const { loggedInUserKey } = useSession();
   const isTaskOwner = loggedInUserKey === task.staff_key;
+  const inReview = task.status === 'review' && !task.done;
+  // 他の人のタスクを操作できるのはオーナーだけなので、その場合は確認の返事ボタンを出す
+  const isReviewer = isOwner && !isTaskOwner;
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState(task.comment || '');
   const [offset, setOffset] = useState(0);
@@ -117,6 +121,12 @@ export default function TaskItem({ task, duties, staffName, onOpenStaff, isOwner
                 <span className="block w-full mt-0.5 text-[12px] whitespace-pre-line break-words" style={{ color: '#78909c' }}>{task.comment}</span>
               ) : null}
               <TaskLinks comment={task.comment} className="mt-1.5" />
+              {inReview && task.review_comment && (
+                <div className="mt-1.5 px-2 py-1.5 rounded-md bg-[#EEEDFE] text-[12px] text-[#3C3489] whitespace-pre-wrap break-words">確認依頼：{task.review_comment}<TaskLinks comment={task.review_comment} className="mt-1.5" /></div>
+              )}
+              {!inReview && !task.done && task.review_feedback && (
+                <div className="mt-1.5 px-2 py-1.5 rounded-md bg-[#FCEBEB] text-[12px] text-[#A32D2D] whitespace-pre-wrap break-words">差し戻し：{task.review_feedback}<TaskLinks comment={task.review_feedback} className="mt-1.5" /></div>
+              )}
             </div>
             {task.recurring_task_id && (
               <span className="text-stone-300 text-[13px] leading-none select-none mt-[5px] flex-shrink-0" title="繰り返しタスク">↻</span>
@@ -142,7 +152,9 @@ export default function TaskItem({ task, duties, staffName, onOpenStaff, isOwner
             <div className="flex-1">
               <ProgressSlider value={task.progress} onCommit={(v) => onSave({ progress: v })} />
             </div>
-            <StatusSelect value={task.status} onChange={onStatusChange} disabled={task.done} />
+            {isReviewer && inReview
+              ? <ReviewActions onConfirm={onToggleDone} onReturn={() => onStatusChange('')} />
+              : !isReviewer && <StatusSelect value={task.status} onChange={onStatusChange} disabled={task.done} />}
             {isOwner && (
               <button type="button" onClick={() => setEditing((e) => !e)} className="hidden md:inline-block text-stone-400 hover:bg-stone-100 hover:text-stone-900 px-[4px] py-[2px] rounded text-sm flex-shrink-0">✎</button>
             )}

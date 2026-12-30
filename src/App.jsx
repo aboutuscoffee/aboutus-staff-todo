@@ -6,7 +6,7 @@ import { today, pastMonthKeys, monthKey, monthLabel, isoDate } from './utils';
 import { supabase } from './lib/supabase';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { isAdminRole, canProxyDone, proxyDoneRecipients, isOwnerRole, canAssignOwner, canRestrictTask, canConfirmTraining, currentOwnerKey } from './lib/permissions';
-import { computeMonthlyStats } from './lib/selectors';
+import { computeMonthlyStats, pendingReviewTasks } from './lib/selectors';
 import { pendingOccurrences, addDays, addMonths, recurrenceLabel } from './lib/recurrence';
 import { ADVANCED_GROUP_INDEX } from './lib/trainingData';
 import { STORE_INFO } from './constants';
@@ -18,6 +18,7 @@ import NotificationPanel from './components/common/NotificationPanel';
 import MemoPanel from './components/common/MemoPanel';
 import CalendarModal from './components/common/CalendarModal';
 import TaskOfferModal from './components/common/TaskOfferModal';
+import { ReviewRequestDialog, ReviewReturnDialog, ReviewInboxModal } from './components/common/ReviewDialogs';
 import Toast, { showToast } from './components/common/Toast';
 import HomeView from './components/home/HomeView';
 import OverviewView from './components/overview/OverviewView';
@@ -94,6 +95,9 @@ function AppShell({ data, setData }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
   const [dismissedOfferIds, setDismissedOfferIds] = useState([]);
+  const [dismissedReviewIds, setDismissedReviewIds] = useState([]);
+  const [reviewRequestId, setReviewRequestId] = useState(null);
+  const [reviewReturnId, setReviewReturnId] = useState(null);
 
   const { staff, roles, tasks, poolTasks, goals, goalInitiatives, goalMilestones, storeTodos, storeWeeklyTasks, dailyChecklistItems, dailyChecklistChecks, evalRecords, monthlyEvalRecords, storeMonthNotes, trainingProgress, manualCategories, manuals, linkCategories, links, workTemplates, workProjects, workBoardReady } = data;
   const loggedInStaff = staff.find((s) => s.key === loggedInUserKey);
@@ -105,6 +109,12 @@ function AppShell({ data, setData }) {
   const canViewPersonal = (key) => key === loggedInUserKey || !isOwnerRole(staff, roles, key);
   const myPendingOffers = tasks.filter((t) => t.pending_approval && t.staff_key === loggedInUserKey);
   const offersToPopup = myPendingOffers.filter((t) => !dismissedOfferIds.includes(t.id));
+  // オーナーに届いている確認依頼（依頼タスクのポップアップと重ならないよう、そちらが片付いてから出す）
+  const reviewsToPopup = viewerIsOwner && offersToPopup.length === 0
+    ? pendingReviewTasks(tasks).filter((t) => t.staff_key !== loggedInUserKey && !dismissedReviewIds.includes(t.id))
+    : [];
+  const reviewRequestTask = tasks.find((t) => t.id === reviewRequestId);
+  const reviewReturnTask = tasks.find((t) => t.id === reviewReturnId);
   // task_offered は承認するまでバッジを減らさないので、通常の未読カウントからは除外
   const badgeCount = notifications.filter((n) => !n.read && n.type !== 'task_offered').length + myPendingOffers.length;
 
@@ -147,7 +157,7 @@ function AppShell({ data, setData }) {
   }, []);
 
   const notify = useCallback((staffKey, type, message, fromKey, relatedId) => {
-    if (fromKey && fromKey !== staffKey && (type === 'task_offered' || type === 'memo' || type === 'work_done' || type === 'pool_available')) {
+    if (fromKey && fromKey !== staffKey && (type === 'task_offered' || type === 'memo' || type === 'work_done' || type === 'pool_available' || type.startsWith('review_'))) {
       sendPush(staffKey, 'ABOUT US STAFF TODO', message).catch(() => {});
     }
     return upsertItem('notifications', { staff_key: staffKey, type, message, from_key: fromKey || null, related_id: relatedId || null, read: false }, 'id')
@@ -393,13 +403,19 @@ function AppShell({ data, setData }) {
     const done = !t.done;
     await upsertTask({ ...t, done, done_date: done ? today : null, status: done ? '' : t.status });
     if (done) {
-      notify(staffKey, 'task_done', `「${t.text}」を完了しました`);
       const staffName = staff.find((s) => s.key === staffKey)?.name || '';
       const sent = new Set([staffKey]);
+      if (t.status === 'review' && viewerIsOwner && staffKey !== loggedInUserKey) {
+        notify(staffKey, 'review_confirmed', `${loggedInStaff?.name}さんが「${t.text}」を確認し、完了になりました`, loggedInUserKey);
+        sent.add(loggedInUserKey);
+        showToast('確認しました（完了）');
+      } else {
+        notify(staffKey, 'task_done', `「${t.text}」を完了しました`);
+      }
       if (t.offered_by && t.offered_by !== staffKey) {
-        notify(t.offered_by, 'task_offer_done', `${staffName}さんが依頼タスク「${t.text}」を完了しました`);
+        if (!sent.has(t.offered_by)) notify(t.offered_by, 'task_offer_done', `${staffName}さんが依頼タスク「${t.text}」を完了しました`);
         sent.add(t.offered_by);
-        if (t.handed_off_by && t.handed_off_by !== t.offered_by) {
+        if (t.handed_off_by && !sent.has(t.handed_off_by)) {
           notify(t.handed_off_by, 'task_offer_done', `${staffName}さんが依頼タスク「${t.text}」を完了しました`);
           sent.add(t.handed_off_by);
         }
@@ -592,7 +608,11 @@ function AppShell({ data, setData }) {
         }
         await upsertTask({ ...t, done: true, done_date: today, status: '', pending_approval: false });
         const sent = new Set([loggedInUserKey]);
-        if (t.staff_key !== loggedInUserKey) { notify(t.staff_key, 'task_done', `${me}さんが「${t.text}」を完了にしました`); sent.add(t.staff_key); }
+        if (t.staff_key !== loggedInUserKey) {
+          if (t.status === 'review' && viewerIsOwner) notify(t.staff_key, 'review_confirmed', `${me}さんが「${t.text}」を確認し、完了になりました`, loggedInUserKey);
+          else notify(t.staff_key, 'task_done', `${me}さんが「${t.text}」を完了にしました`);
+          sent.add(t.staff_key);
+        }
         if (t.offered_by && !sent.has(t.offered_by)) { notify(t.offered_by, 'task_offer_done', `${me}さんが依頼タスク「${t.text}」を完了にしました`); sent.add(t.offered_by); }
         notifyWorkDone(t, me, loggedInUserKey, sent);
       } else {
@@ -842,20 +862,42 @@ function AppShell({ data, setData }) {
     const t = tasks.find((x) => x.id === id);
     if (t) upsertTask({ ...t, ...updates }).then(() => showToast());
   };
+  // 確認待ち：スタッフはコメント付きで依頼し、オーナーは「確認した」（＝完了）か「差し戻し」で返す
   const onTaskStatusChange = (id, status) => {
     const t = tasks.find((x) => x.id === id);
-    if (t) {
-      const becameReview = status === 'review' && t.status !== 'review';
-      upsertTask({ ...t, status }).then(() => {
-        if (becameReview) showToast('オーナーに確認依頼を通知しました');
-      });
-      if (becameReview) {
-        notify(t.staff_key, 'status_review', `「${t.text}」の確認願いをオーナーに通知しました`);
-        const staffName = staff.find((x) => x.key === t.staff_key)?.name || '';
-        staff.filter((o) => o.is_active && o.key !== t.staff_key && isOwnerRole(staff, roles, o.key))
-          .forEach((o) => notify(o.key, 'review_owner', `${staffName}さんが「${t.text}」を確認待ちにしました`));
-      }
+    if (!t) return;
+    const isMine = t.staff_key === loggedInUserKey;
+    if (status === 'review' && t.status !== 'review' && !viewerIsOwner) { setReviewRequestId(id); return; }
+    if (status === '' && t.status === 'review' && viewerIsOwner && !isMine) { setReviewReturnId(id); return; }
+    const withdrawn = t.status === 'review' && status === '' && !viewerIsOwner;
+    if (withdrawn && !window.confirm('オーナーへの確認依頼を取り下げますか？')) return;
+    upsertTask({ ...t, status }).then(() => showToast(withdrawn ? '確認依頼を取り下げました' : undefined)).catch(() => showToast('変更に失敗しました', 'error'));
+  };
+  const onRequestReview = async (t, comment) => {
+    try {
+      await upsertTask({ ...t, status: 'review', review_comment: comment || null, review_feedback: null });
+    } catch {
+      showToast('確認依頼を送れませんでした', 'error');
+      return false;
     }
+    setReviewRequestId(null);
+    showToast('オーナーに確認を依頼しました');
+    const staffName = staff.find((x) => x.key === t.staff_key)?.name || '';
+    staff.filter((o) => o.is_active && o.key !== t.staff_key && isOwnerRole(staff, roles, o.key))
+      .forEach((o) => notify(o.key, 'review_owner', `${staffName}さんから「${t.text}」の確認依頼が届きました${comment ? `：${comment}` : ''}`, loggedInUserKey));
+    return true;
+  };
+  const onReturnReview = async (t, comment) => {
+    try {
+      await upsertTask({ ...t, status: '', review_feedback: comment || null });
+    } catch {
+      showToast('差し戻しに失敗しました', 'error');
+      return false;
+    }
+    setReviewReturnId(null);
+    showToast('差し戻しました');
+    notify(t.staff_key, 'review_returned', `${loggedInStaff?.name}さんが「${t.text}」を差し戻しました${comment ? `：${comment}` : ''}`, loggedInUserKey);
+    return true;
   };
   const onReleaseTaskToPool = (id) => {
     const t = tasks.find((x) => x.id === id);
@@ -1221,6 +1263,27 @@ function AppShell({ data, setData }) {
         onHandOff={(id, newKey) => { onHandOffTaskOffer(id, newKey); setDismissedOfferIds((ids) => [...ids, id]); }}
         onClose={() => setDismissedOfferIds((ids) => [...ids, ...offersToPopup.map((t) => t.id)])}
       />
+      {!reviewReturnTask && (
+        <ReviewInboxModal
+          tasks={reviewsToPopup}
+          staff={staff}
+          onConfirm={(t) => onToggleTaskDone(t.staff_key, t.id).catch(() => showToast('変更に失敗しました', 'error'))}
+          onReturn={(t) => setReviewReturnId(t.id)}
+          onClose={() => setDismissedReviewIds((ids) => [...ids, ...reviewsToPopup.map((t) => t.id)])}
+        />
+      )}
+      {reviewRequestTask && (
+        <ReviewRequestDialog key={reviewRequestTask.id} task={reviewRequestTask} onSubmit={(c) => onRequestReview(reviewRequestTask, c)} onClose={() => setReviewRequestId(null)} />
+      )}
+      {reviewReturnTask && (
+        <ReviewReturnDialog
+          key={reviewReturnTask.id}
+          task={reviewReturnTask}
+          staffName={staff.find((s) => s.key === reviewReturnTask.staff_key)?.name || ''}
+          onSubmit={(c) => onReturnReview(reviewReturnTask, c)}
+          onClose={() => setReviewReturnId(null)}
+        />
+      )}
       <NotificationPanel
         open={notifOpen}
         onClose={() => setNotifOpen(false)}

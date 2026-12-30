@@ -30,6 +30,8 @@ const TYPE_ICON = {
   pool_available: '📥',
   status_review: '🔎',
   review_owner: '📝',
+  review_confirmed: '✅',
+  review_returned: '↩️',
   task_done: '✔️',
   store_comment: '🏪',
   eval_comment: '🗒️',
