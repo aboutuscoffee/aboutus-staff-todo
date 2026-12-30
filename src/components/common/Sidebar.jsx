@@ -78,6 +78,10 @@ export default function Sidebar({ overlay = false, collapsed, staff, roles, view
             onClick={() => onGoView('links')}
           >🔗 リンク一覧</div>
           <div
+            className={`px-[14px] py-[6px] cursor-pointer text-[13px] ${view === 'guide' ? 'bg-white text-stone-900 font-medium' : 'text-stone-500 hover:bg-white hover:text-stone-900'}`}
+            onClick={() => onGoView('guide')}
+          >📖 使い方ガイド</div>
+          <div
             className={`px-[14px] py-[6px] cursor-pointer text-[13px] ${view === 'settings' ? 'bg-white text-stone-900 font-medium' : 'text-stone-500 hover:bg-white hover:text-stone-900'}`}
             onClick={onTrySettings}
           >⚙️ 設定</div>

@@ -31,9 +31,10 @@ import OwnerView from './components/owner/OwnerView';
 import OwnerReviewQueue from './components/owner/OwnerReviewQueue';
 import PrintRecord from './components/personal/PrintRecord';
 import WorkBoardView from './components/workboard/WorkBoardView';
+import GuideView from './components/guide/GuideView';
 import { workText, replaceProjectName } from './lib/workBoard';
 
-const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', workboard: '作業ボード', worktemplates: '作業ボード', settings: '設定', owner: 'オーナーページ' };
+const VIEW_TITLES = { overview: '全員一覧', storetodos: '店舗月次目標', manuals: 'マニュアル一覧', links: 'リンク一覧', guide: '使い方ガイド', workboard: '作業ボード', worktemplates: '作業ボード', settings: '設定', owner: 'オーナーページ' };
 const MONTHLY_EVAL_START_YM = '2026-07';
 
 export default function App() {
@@ -1180,6 +1181,7 @@ function AppShell({ data, setData }) {
               onAddLink={onAddLinkItem} onUploadPdf={onUploadLinkPdf} onDeleteManual={onDeleteLink}
             />
           )}
+          {view === 'guide' && <GuideView />}
           {(view === 'workboard' || view === 'worktemplates') && (
             <WorkBoardView
               tab={view === 'worktemplates' ? 'templates' : 'progress'} onTab={(t) => goView(t === 'templates' ? 'worktemplates' : 'workboard')}
