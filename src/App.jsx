@@ -1269,6 +1269,7 @@ function AppShell({ data, setData }) {
           staff={staff}
           onConfirm={(t) => onToggleTaskDone(t.staff_key, t.id).catch(() => showToast('変更に失敗しました', 'error'))}
           onReturn={(t) => setReviewReturnId(t.id)}
+          onLater={(t) => setDismissedReviewIds((ids) => [...ids, t.id])}
           onClose={() => setDismissedReviewIds((ids) => [...ids, ...reviewsToPopup.map((t) => t.id)])}
         />
       )}

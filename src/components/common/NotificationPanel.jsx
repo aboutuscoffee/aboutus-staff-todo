@@ -32,6 +32,7 @@ const TYPE_ICON = {
   review_owner: '📝',
   review_confirmed: '✅',
   review_returned: '↩️',
+  review_reminder: '⏰',
   task_done: '✔️',
   store_comment: '🏪',
   eval_comment: '🗒️',

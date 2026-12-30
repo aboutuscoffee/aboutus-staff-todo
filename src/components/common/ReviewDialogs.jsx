@@ -71,17 +71,18 @@ export function ReviewReturnDialog({ task, staffName, onSubmit, onClose }) {
   );
 }
 
-export function ReviewActions({ onConfirm, onReturn }) {
+export function ReviewActions({ onConfirm, onReturn, onLater }) {
   return (
-    <div className="flex gap-1.5">
-      <button type="button" onClick={onConfirm} className="px-3 py-1.5 rounded-md bg-stone-900 text-white text-xs whitespace-nowrap">確認した</button>
-      <button type="button" onClick={onReturn} className="px-3 py-1.5 rounded-md border border-stone-300 bg-white text-xs whitespace-nowrap">差し戻し</button>
+    <div className="flex flex-wrap gap-1.5">
+      <button type="button" onClick={onConfirm} className="px-2.5 py-1.5 rounded-md bg-stone-900 text-white text-xs whitespace-nowrap">確認した</button>
+      <button type="button" onClick={onReturn} className="px-2.5 py-1.5 rounded-md border border-stone-300 bg-white text-xs whitespace-nowrap">差し戻し</button>
+      {onLater && <button type="button" onClick={onLater} className="px-2.5 py-1.5 rounded-md border border-stone-300 bg-white text-xs whitespace-nowrap">後で確認する</button>}
     </div>
   );
 }
 
 // オーナー側：届いている確認依頼のポップアップ
-export function ReviewInboxModal({ tasks, staff, onConfirm, onReturn, onClose }) {
+export function ReviewInboxModal({ tasks, staff, onConfirm, onReturn, onLater, onClose }) {
   if (tasks.length === 0) return null;
   return (
     <Dialog onClose={onClose}>
@@ -98,10 +99,12 @@ export function ReviewInboxModal({ tasks, staff, onConfirm, onReturn, onClose })
             <PriorityBadge priority={t.priority} />
             <DateBadge date={t.deadline} prefix="期限" cls={dlClass(t.deadline, false)} />
           </div>
-          <ReviewActions onConfirm={() => onConfirm(t)} onReturn={() => onReturn(t)} />
+          <ReviewActions onConfirm={() => onConfirm(t)} onReturn={() => onReturn(t)} onLater={() => onLater(t)} />
         </div>
       ))}
-      <button type="button" onClick={onClose} className="w-full py-2 rounded-md border border-stone-300 bg-white text-sm mt-1">後で確認する</button>
+      {tasks.length > 1 && (
+        <button type="button" onClick={onClose} className="w-full py-2 rounded-md border border-stone-300 bg-white text-sm mt-1">すべて後で確認する</button>
+      )}
     </Dialog>
   );
 }
