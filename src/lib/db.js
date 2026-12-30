@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { fourMoAgo, isoDate } from '../utils';
+import { fourMoAgo, businessDayJST } from '../utils';
 
 function stripMeta(obj) {
   const { updated_at, ...rest } = obj;
@@ -46,7 +46,8 @@ export async function fetchAll() {
   }
 
   // 前日以前のデイリーチェックは読み込み時に削除する（毎日リセットするため）
-  const todayStr = isoDate(new Date());
+  // チェックの日付は午前3時区切りの営業日なので、同じ区切りで判定する
+  const todayStr = businessDayJST(new Date());
   const staleCheckIds = (dailyChecklistChecks.data ?? [])
     .filter((c) => c.date < todayStr)
     .map((c) => c.id);

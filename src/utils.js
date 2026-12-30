@@ -1,5 +1,6 @@
+// 端末の時刻（日本時間）での日付。toISOString() はUTC基準で、朝9時まで前日の日付になるため使わない
 export function isoDate(d) {
-  return d.toISOString().split('T')[0];
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 // デイリーチェック専用：JST午前3時を営業日の境界とする日付文字列を返す。
