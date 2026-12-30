@@ -56,7 +56,7 @@ export default function QuickAddModal({ open, onClose, staff, roles, duties, onA
   if (!open) return null;
 
   const dutyOptions = [...new Set([...duties, 'その他'])];
-  const recipients = (staff || []).filter((s) => s.key !== loggedInUserKey);
+  const recipients = (staff || []).filter((s) => s.is_active && s.key !== loggedInUserKey);
 
   const submit = () => {
     if (mode === 'memo') {

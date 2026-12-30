@@ -304,7 +304,8 @@ function AppShell({ data, setData }) {
   useEffect(() => {
     if (!data || recurringGeneratedRef.current) return;
     recurringGeneratedRef.current = true;
-    data.recurringTasks.filter((rt) => rt.active).forEach((rt) => generateOccurrencesFor(rt, data.tasks));
+    const activeKeys = new Set(data.staff.filter((s) => s.is_active).map((s) => s.key));
+    data.recurringTasks.filter((rt) => rt.active && activeKeys.has(rt.staff_key)).forEach((rt) => generateOccurrencesFor(rt, data.tasks));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
@@ -768,8 +769,16 @@ function AppShell({ data, setData }) {
     } catch {
       return { ok: false, message: '退職処理に失敗しました' };
     }
+    // 退職した人の繰り返しタスクは止める（作成済みのタスクは残す）
+    let stopFailed = false;
+    try {
+      await Promise.all(data.recurringTasks.filter((rt) => rt.active && rt.staff_key === key).map((rt) => upsertRecurringTask({ id: rt.id, active: false })));
+    } catch {
+      stopFailed = true;
+    }
     if (si === key) { setSi(null); setView('overview'); }
     if (loggedInUserKey === key) logout();
+    if (stopFailed) return { ok: false, message: '退職処理はできましたが、繰り返しタスクを止められませんでした。一度「再有効化」してから、もう一度退職処理をしてください' };
     showToast('退職処理をしました');
     return { ok: true };
   };

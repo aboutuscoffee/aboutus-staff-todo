@@ -242,7 +242,7 @@ function canSeeHomeTask(task, staff, roles, viewerKey) {
 }
 
 export function homeTasksForDate(tasks, staff, roles, viewerKey, storeKey, dateStr) {
-  const storeStaffKeys = new Set(staff.filter((s) => isStaffAtStoreOnDate(s, storeKey, dateStr)).map((s) => s.key));
+  const storeStaffKeys = new Set(staff.filter((s) => s.is_active && isStaffAtStoreOnDate(s, storeKey, dateStr)).map((s) => s.key));
   return tasks
     .filter((t) => storeStaffKeys.has(t.staff_key) && !t.done && !t.pending_approval && (t.workdate === dateStr || t.deadline === dateStr))
     .filter((t) => canSeeHomeTask(t, staff, roles, viewerKey))
@@ -260,17 +260,19 @@ export function homeTasksForRoleView(tasks, staff, roles, viewerKey, dateStr) {
     .filter((t) => {
       if (t.staff_key === viewerKey) return true;
       if (!viewerIsOwner) return false;
-      return findRole(roles, staff.find((s) => s.key === t.staff_key)?.role)?.key === 'GM';
+      const owner = staff.find((s) => s.key === t.staff_key);
+      return !!owner?.is_active && findRole(roles, owner.role)?.key === 'GM';
     })
     .filter((t) => canViewTask(staff, roles, viewerKey, t))
     .map((t) => ({ id: t.id, text: t.text, staffName: staff.find((s) => s.key === t.staff_key)?.name || '' }))
     .sort((a, b) => a.staffName.localeCompare(b.staffName, 'ja'));
 }
 
-// オーナーのTodayカード専用：スタッフの所属に関わらず、期限が今日または過ぎている確認待ちタスクを、期限の古い順に一覧する。
+// オーナーのTodayカード専用：在籍中のスタッフの所属に関わらず、期限が今日または過ぎている確認待ちタスクを、期限の古い順に一覧する。
 export function pendingReviewDueByDate(tasks, staff, roles, viewerKey, dateStr) {
+  const activeKeys = new Set(staff.filter((s) => s.is_active).map((s) => s.key));
   return tasks
-    .filter((t) => t.status === 'review' && !t.done && t.deadline && t.deadline <= dateStr)
+    .filter((t) => t.status === 'review' && !t.done && t.deadline && t.deadline <= dateStr && activeKeys.has(t.staff_key))
     .filter((t) => canViewTask(staff, roles, viewerKey, t))
     .map((t) => ({ id: t.id, text: t.text, deadline: t.deadline, overdue: t.deadline < dateStr, staffName: staff.find((s) => s.key === t.staff_key)?.name || '' }))
     .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.staffName.localeCompare(b.staffName, 'ja'));
