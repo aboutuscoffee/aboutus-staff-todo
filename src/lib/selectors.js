@@ -267,11 +267,11 @@ export function homeTasksForRoleView(tasks, staff, roles, viewerKey, dateStr) {
     .sort((a, b) => a.staffName.localeCompare(b.staffName, 'ja'));
 }
 
-// オーナーのTodayカード専用：スタッフの所属に関わらず、期限が今日の確認待ちタスクを一覧する。
-export function pendingReviewDueToday(tasks, staff, roles, viewerKey, dateStr) {
+// オーナーのTodayカード専用：スタッフの所属に関わらず、期限が今日または過ぎている確認待ちタスクを、期限の古い順に一覧する。
+export function pendingReviewDueByDate(tasks, staff, roles, viewerKey, dateStr) {
   return tasks
-    .filter((t) => t.status === 'review' && !t.done && t.deadline === dateStr)
+    .filter((t) => t.status === 'review' && !t.done && t.deadline && t.deadline <= dateStr)
     .filter((t) => canViewTask(staff, roles, viewerKey, t))
-    .map((t) => ({ id: t.id, text: t.text, staffName: staff.find((s) => s.key === t.staff_key)?.name || '' }))
-    .sort((a, b) => a.staffName.localeCompare(b.staffName, 'ja'));
+    .map((t) => ({ id: t.id, text: t.text, deadline: t.deadline, overdue: t.deadline < dateStr, staffName: staff.find((s) => s.key === t.staff_key)?.name || '' }))
+    .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.staffName.localeCompare(b.staffName, 'ja'));
 }

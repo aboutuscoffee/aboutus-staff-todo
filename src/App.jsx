@@ -4,6 +4,7 @@ import { subscribeToPush, sendPush } from './lib/push';
 import { resetStaffPassword, createStaffWithAuth } from './lib/adminAuth';
 import { today, pastMonthKeys, monthKey, monthLabel, isoDate } from './utils';
 import { supabase } from './lib/supabase';
+import { useAutoRefresh } from './lib/useAutoRefresh';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { isAdminRole, canProxyDone, proxyDoneRecipients, isOwnerRole, canAssignOwner, canRestrictTask, canConfirmTraining, currentOwnerKey } from './lib/permissions';
 import { computeMonthlyStats, pendingReviewTasks } from './lib/selectors';
@@ -121,6 +122,14 @@ function AppShell({ data, setData }) {
   useEffect(() => {
     if (loggedInUserKey) fetchNotifications(loggedInUserKey).then(setNotifications).catch(() => {});
   }, [loggedInUserKey]);
+
+  useAutoRefresh(loggedInUserKey, (freshData, freshNotifications) => {
+    setData(freshData);
+    setNotifications(freshNotifications);
+    // 一度片付いた確認依頼は「後で」の記録から外し、もう一度依頼されたらまたポップアップを出す
+    const waiting = new Set(pendingReviewTasks(freshData.tasks).map((t) => t.id));
+    setDismissedReviewIds((ids) => ids.filter((id) => waiting.has(id)));
+  });
 
   useEffect(() => {
     if (!('setAppBadge' in navigator)) return;
@@ -895,6 +904,7 @@ function AppShell({ data, setData }) {
       return false;
     }
     setReviewReturnId(null);
+    setDismissedReviewIds((ids) => ids.filter((id) => id !== t.id));
     showToast('差し戻しました');
     notify(t.staff_key, 'review_returned', `${loggedInStaff?.name}さんが「${t.text}」を差し戻しました${comment ? `：${comment}` : ''}`, loggedInUserKey);
     return true;

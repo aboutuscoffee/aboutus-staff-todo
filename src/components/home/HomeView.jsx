@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { STORE_INFO, STORE_KEYS } from '../../constants';
-import { homeTasksForDate, homeTasksForRoleView, pendingReviewDueToday, importantTasksForStaff } from '../../lib/selectors';
+import { homeTasksForDate, homeTasksForRoleView, pendingReviewDueByDate, importantTasksForStaff } from '../../lib/selectors';
 import ReminderCard from '../common/ReminderCard';
 import { findRole } from '../../lib/permissions';
 import { isoDate, businessDayJST } from '../../utils';
@@ -144,7 +144,7 @@ export default function HomeView({
   const getItems = (dateStr) => (isRoleView
     ? homeTasksForRoleView(tasks, staff, roles, loggedInUserKey, dateStr)
     : homeTasksForDate(tasks, staff, roles, loggedInUserKey, selectedStore, dateStr));
-  const reviewToday = meRole?.is_owner ? pendingReviewDueToday(tasks, staff, roles, loggedInUserKey, todayStr) : [];
+  const reviewToday = meRole?.is_owner ? pendingReviewDueByDate(tasks, staff, roles, loggedInUserKey, todayStr) : [];
 
   const weeklySectionsFor = (weekday) => {
     if (!isRoleView && selectedStore) {
@@ -247,7 +247,7 @@ export default function HomeView({
       {meRole?.is_owner && (
         <>
           <div className="h-px bg-stone-100 my-3" />
-          <div className="text-[11px] text-stone-400 mb-1.5">確認待ち（期限：今日）</div>
+          <div className="text-[11px] text-stone-400 mb-1.5">確認待ち（期限：今日まで）</div>
           {reviewToday.length === 0 ? (
             <p className="text-xs text-stone-400">該当するタスクはありません</p>
           ) : (
@@ -255,7 +255,10 @@ export default function HomeView({
               {reviewToday.map((item) => (
                 <div key={item.id} className="flex justify-between items-baseline gap-2 text-[13px]">
                   <span className="min-w-0 truncate">・{item.text}</span>
-                  <span className="text-stone-500 flex-shrink-0">{item.staffName}</span>
+                  <span className="text-stone-500 flex-shrink-0">
+                    {item.overdue && <span className="text-[11px] text-[#A32D2D] mr-1.5">期限切れ {dateLabel(item.deadline)}</span>}
+                    {item.staffName}
+                  </span>
                 </div>
               ))}
             </div>

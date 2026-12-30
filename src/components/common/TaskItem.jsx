@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DutyBadge from './DutyBadge';
 import TimeBadge from './TimeBadge';
 import DateBadge from './DateBadge';
@@ -21,6 +21,8 @@ export default function TaskItem({ task, duties, staffName, onOpenStaff, isOwner
   const isReviewer = isOwner && !isTaskOwner;
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState(task.comment || '');
+  // 自動更新でコメントが変わったら入力欄にも反映する（古い内容で上書き保存しないため）
+  useEffect(() => setComment(task.comment || ''), [task.comment]);
   const [offset, setOffset] = useState(0);
   const touch = useRef(null);
   const dc = dlClass(task.deadline, task.done);
